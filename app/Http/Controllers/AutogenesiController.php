@@ -340,6 +340,7 @@ class AutogenesiController extends Controller
     {
         $catalog = $product instanceof \App\Models\CatalogProductSheet;
         $data = $request->validate(['title' => 'required|string|max:'.($catalog ? 255 : 2000), 'body_html' => ($catalog ? 'nullable' : 'required').'|string|max:150000',
+            'source_url' => 'sometimes|nullable|url:http,https|max:2048',
             'additional_source_urls' => 'sometimes|array|max:30', 'additional_source_urls.*' => ['nullable', 'url:http,https', 'max:4096', function ($attribute, $value, $fail) { if ($value && (parse_url($value, PHP_URL_USER) || parse_url($value, PHP_URL_PASS))) $fail('Inserisci un link senza credenziali.'); }],
             'vehicles' => 'sometimes|required|array|min:1|max:100', 'vehicles.*.brand' => 'required|string|max:255', 'vehicles.*.model' => 'required|string|max:4000',
             'vehicles.*.year_from' => 'required|integer|min:1|max:65535', 'vehicles.*.year_to' => 'required|integer|gte:vehicles.*.year_from|max:65535',
@@ -399,6 +400,20 @@ class AutogenesiController extends Controller
         if (array_key_exists('additional_source_urls', $data)) {
             $meta = $vehicleData['metadata'] ?? $product->metadata ?? [];
             $meta['additional_source_urls'] = array_values(array_unique(array_filter($data['additional_source_urls'], fn ($url) => $url && $url !== $product->source_url)));
+            $vehicleData['metadata'] = $meta;
+        }
+        if ($catalog && array_key_exists('source_url', $data) && $data['source_url'] !== $product->source_url) {
+            try {
+                $url = \App\Services\AutogenesiSource::url($data['source_url'] ?? '');
+            } catch (\RuntimeException $e) {
+                throw ValidationException::withMessages(['source_url' => $e->getMessage()]);
+            }
+            if (\App\Models\ConfiguratorProduct::whereKeyNot($product->id)->where(function ($query) use ($url) {
+                $query->where('meta->source_url', $url)->orWhere('meta->autogenesi->source_url', $url);
+            })->exists()) throw ValidationException::withMessages(['source_url' => 'Questo link è già associato a un altro prodotto.']);
+            $vehicleData['source_url'] = $url;
+            $meta = $vehicleData['metadata'] ?? $product->metadata ?? [];
+            $meta['additional_source_urls'] = array_values(array_filter($meta['additional_source_urls'] ?? [], fn ($other) => $other !== $url));
             $vehicleData['metadata'] = $meta;
         }
         $product->update($vehicleData + ['title' => $data['title'], 'body_html' => ProductHtml::sanitize($data['body_html'] ?? ''), 'variants' => $variants]);
@@ -629,7 +644,7 @@ class AutogenesiController extends Controller
             'dashboard_image_ids' => 'sometimes|array|max:200', 'dashboard_image_ids.*' => 'required|distinct|regex:/^[a-f0-9]{64}$/',
             'reference_image_id' => 'sometimes|required|regex:/^[a-f0-9]{64}$/',
             'dashboard_image_id' => 'sometimes|nullable|regex:/^[a-f0-9]{64}$/',
-            'shopify_file_reference' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:~^(?:gid://shopify/(?:MediaImage|GenericFile)/[0-9]+|[^/\\\\:\r\n]+\.(?:png|jpe?g|webp|avif))$~i'],
+            'shopify_file_reference' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:~^(?:gid://shopify/(?:MediaImage|GenericFile)/[0-9]+|[\pL\pN][\pL\pN _-]{0,254}(?:\.(?:png|jpe?g|webp|avif))?)$~iu'],
         ]);
         abort_if(! $data, 422);
         $layout->update($product, $data);

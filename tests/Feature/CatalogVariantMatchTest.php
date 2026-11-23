@@ -37,6 +37,32 @@ class CatalogVariantMatchTest extends TestCase
         ]]];
     }
 
+    public function test_autogenesi_finds_a_radio_links_it_and_opens_existing_product_sheet(): void
+    {
+        $p = $this->product();
+        $p->update(['title' => 'Radio Android para Ford Fiesta 2002-2008', 'brand' => 'FORD', 'model' => 'Fiesta Mk5-Mk6', 'year_from' => 2002, 'year_to' => 2008]);
+        $p->variants()->create(['title' => '4Core 2GB 32GB', 'price' => 100, 'meta' => []]);
+        $api = \Mockery::mock(AutogenesiAliExpressApi::class);
+        $api->shouldReceive('search')->once()->withArgs(fn ($user, $query, $sort) => $query === 'radio FORD Fiesta 2002' && $sort === 'best_match')
+            ->andReturn(['products' => [
+                ['id' => '111', 'title' => 'Marco radio Ford Fiesta 2002-2008'],
+                ['id' => '222', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
+            ]]);
+        $api->shouldReceive('product')->once()->withAnyArgs()->andReturn([
+            'ae_item_base_info_dto' => ['subject' => 'Radio Android Ford Fiesta 2002-2008'],
+            'ae_item_properties' => ['ae_item_property' => [['attr_name' => 'RAM', 'attr_value' => '2GB']]],
+            'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [[
+                'sku_id' => '333', 'sku_price' => '90.00', 'currency_code' => 'EUR',
+                'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => '4Core 2GB 32GB']]],
+            ]]],
+        ]);
+        $this->app->instance(AutogenesiAliExpressApi::class, $api);
+
+        $this->post(route('imported-products.find-with-autogenesi', $p))->assertRedirect(route('imported-products.sheet', $p));
+        $this->assertSame('https://es.aliexpress.com/item/222.html', $p->fresh()->meta['source_url']);
+        $this->assertSame('333', (string) $p->variants()->firstOrFail()->meta['source_sku_id']);
+    }
+
     public function test_reprice_uses_saved_supplier_cost_and_current_radio_rule(): void
     {
         $p = $this->product();
@@ -360,6 +386,51 @@ class CatalogVariantMatchTest extends TestCase
         $this->assertSame('187.94', $v->fresh()->meta['variant_cost']);
     }
 
+    public function test_name_match_distinguishes_lower_and_high_with_same_memory(): void
+    {
+        $p = $this->product();
+        $lower = $p->variants()->create(['title' => 'Lower-2G 32G', 'price' => 500]);
+        $high = $p->variants()->create(['title' => 'High-2G 32G', 'price' => 500]);
+        $offers = [
+            ['source_id' => '123', 'sku_id' => 'low', 'label' => 'Lower-2G 32G · Germania', 'cost' => '120.00', 'attr' => ''],
+            ['source_id' => '123', 'sku_id' => 'high', 'label' => 'High-2G 32G · Germania', 'cost' => '130.00', 'attr' => ''],
+            ['source_id' => '123', 'sku_id' => 'larger', 'label' => 'Lower-8G 128G · Germania', 'cost' => '280.00', 'attr' => ''],
+        ];
+        $result = app(\App\Services\CatalogPriceUpdater::class)->apply($p->id, $offers, null, null, true, true);
+        $this->assertSame(0, $result['skipped']);
+        $this->assertSame('low', $lower->fresh()->meta['source_sku_id']);
+        $this->assertSame('high', $high->fresh()->meta['source_sku_id']);
+    }
+
+    public function test_name_match_distinguishes_a_and_b_even_when_letter_precedes_memory(): void
+    {
+        $p = $this->product();
+        $a = $p->variants()->create(['title' => 'Lower-A-2G 32G', 'price' => 500]);
+        $b = $p->variants()->create(['title' => 'Lower-B-2G 32G', 'price' => 500]);
+        $offers = [
+            ['source_id' => '123', 'sku_id' => 'b', 'label' => 'Lower-B-2G 32G · Polonia', 'cost' => '130.00', 'attr' => ''],
+            ['source_id' => '123', 'sku_id' => 'a', 'label' => 'Lower-A-2G 32G · Polonia', 'cost' => '120.00', 'attr' => ''],
+        ];
+        $result = app(\App\Services\CatalogPriceUpdater::class)->apply($p->id, $offers, null, null, true, true);
+        $this->assertSame(0, $result['skipped']);
+        $this->assertSame('a', $a->fresh()->meta['source_sku_id']);
+        $this->assertSame('b', $b->fresh()->meta['source_sku_id']);
+    }
+
+    public function test_name_match_chooses_cheapest_offer_only_for_identical_titles(): void
+    {
+        $p = $this->product();
+        $v = $p->variants()->create(['title' => 'Lower-2G 32G-A', 'price' => 500]);
+        $offers = [
+            ['source_id' => '123', 'sku_id' => 'expensive', 'label' => 'Lower-2G 32G-A · Polonia', 'cost' => '150.00', 'attr' => ''],
+            ['source_id' => '123', 'sku_id' => 'cheap', 'label' => 'Lower-2G 32G-A · Polonia', 'cost' => '120.00', 'attr' => ''],
+            ['source_id' => '123', 'sku_id' => 'other-version', 'label' => 'Lower-2G 32G-B · Polonia', 'cost' => '90.00', 'attr' => ''],
+        ];
+        $result = app(\App\Services\CatalogPriceUpdater::class)->apply($p->id, $offers, null, null, true, true);
+        $this->assertSame(0, $result['skipped']);
+        $this->assertSame('cheap', $v->fresh()->meta['source_sku_id']);
+    }
+
     public function test_name_match_respects_variant_version_letter(): void
     {
         $p = $this->product();
@@ -527,8 +598,8 @@ class CatalogVariantMatchTest extends TestCase
         ], $rows)]];
         $this->mock(AutogenesiAliExpressApi::class, fn ($m) => $m->shouldReceive('product')->twice()->andReturn($raw));
         $this->getJson(route('supplier-variants.show', $p))->assertOk()
-            ->assertJsonPath('aliexpress.4.recreate_name', '4G 128G')
-            ->assertJsonPath('aliexpress.6.recreate_name', null);
+            ->assertJsonPath('aliexpress.5.recreate_name', '4G 128G')
+            ->assertJsonPath('aliexpress.7.recreate_name', null);
         $this->postJson(route('supplier-variants.recreate', $p))->assertOk()->assertJsonPath('created', 5)->assertJsonPath('excluded', 4)->assertJsonCount(5, 'app');
         $this->assertDatabaseMissing('configurator_variants', ['id' => $old->id]);
         $this->assertEqualsCanonicalizing(['8Core 4G 128G', '8Core 8G 128G', '4Core 2G 64G', '4Core 4G 64G', '4G 128G'], $p->variants()->pluck('title')->all());
@@ -556,6 +627,25 @@ class CatalogVariantMatchTest extends TestCase
         $this->postJson(route('supplier-variants.recreate', $p))->assertOk()->assertJsonPath('created', 2);
         $this->assertSame('102', $p->variants()->where('title', '2G 32G')->firstOrFail()->meta['source_sku_id']);
         $this->assertNotNull($p->variants()->where('title', '4G 64G')->first());
+    }
+
+    public function test_recreate_uses_dvr_only_when_plain_configuration_is_missing(): void
+    {
+        $p = $this->product();
+        $rows = [
+            ['101', '8Core 12G 256G DVR', '200.00'],
+            ['102', '8Core 12G 256G 360', '180.00'],
+            ['103', '8Core 4G 64G DVR', '90.00'],
+            ['104', '8Core 4G 64G', '100.00'],
+        ];
+        $raw = ['ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => array_map(fn ($r) => [
+            'sku_id' => $r[0], 'sku_price' => $r[2], 'currency_code' => 'EUR',
+            'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => $r[1]]]],
+        ], $rows)]];
+        $this->mock(AutogenesiAliExpressApi::class, fn ($m) => $m->shouldReceive('product')->once()->andReturn($raw));
+        $this->postJson(route('supplier-variants.recreate', $p))->assertOk()->assertJsonPath('created', 2);
+        $this->assertSame('101', $p->variants()->where('title', '8Core 12G 256G')->firstOrFail()->meta['source_sku_id']);
+        $this->assertSame('104', $p->variants()->where('title', '8Core 4G 64G')->firstOrFail()->meta['source_sku_id']);
     }
 
     public function test_recreate_reads_cores_spelled_in_supplier_language(): void

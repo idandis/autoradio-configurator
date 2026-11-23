@@ -62,7 +62,7 @@ class CatalogPriceUpdater
 
     public function excludedVariant(string $label): bool
     {
-        return (bool) preg_match('/\bDVR\b|360/iu', $label);
+        return (bool) preg_match('/360/iu', $label);
     }
 
     public function eligibleRecreatedVariant(string $label): bool
@@ -80,16 +80,18 @@ class CatalogPriceUpdater
             $ram = (int) $memory[1]; $rom = (int) $memory[2];
         } elseif (preg_match('/\b(\d{1,2})\s*G(?:B)?\s*[-+\/ ,·]+\s*(16|32|64|128|256|512|1024)\b/iu', $label, $memory)) {
             $ram = (int) $memory[1]; $rom = (int) $memory[2];
-        } elseif ($profile === RadioVariantConfigurations::PROFILE) {
+        } elseif (in_array($profile, [RadioVariantConfigurations::PROFILE, RadioVariantConfigurations::SINOSMART_PROFILE], true)) {
             $resolved = app(RadioVariantConfigurations::class)->resolve($label, $profile, null, null);
             if (!$resolved['memory']) return null;
             [$ram, $rom] = $resolved['memory'];
         } else return null;
         if ($ram < 1 || $ram > 32 || $rom <= $ram) return null;
         $cores = $this->cores($label, $profile);
-        if ($cores === null && $profile === RadioVariantConfigurations::PROFILE) {
-            $code = app(RadioVariantConfigurations::class)->code($label);
-            $cores = $code === 'P1L' ? 4 : app(RadioVariantConfigurations::class)->resolve($label, $profile, [$ram, $rom], null)['cores'];
+        if (in_array($profile, [RadioVariantConfigurations::PROFILE, RadioVariantConfigurations::SINOSMART_PROFILE], true)) {
+            $resolved = app(RadioVariantConfigurations::class)->resolve($label, $profile, [$ram, $rom], $cores);
+            if ($resolved['conflict']) return null;
+            if ($cores === null) $cores = $resolved['cores'];
+            if ($profile === RadioVariantConfigurations::PROFILE && app(RadioVariantConfigurations::class)->code($label) === 'P1L') $cores = 4;
         }
         return ($cores ? $cores.'Core ' : '').$ram.'G '.$rom.'G'.(($version = $this->variantVersion($label)) ? '-'.$version : '');
     }
@@ -99,7 +101,8 @@ class CatalogPriceUpdater
         if (preg_match('/-([A-Z])$/u', trim($label), $m)
             || preg_match('/\b(?:MODEL(?:LO)?|VERSION(?:E)?|TYPE|TIPO)\s*[-:]?\s*([A-Z])\b/iu', $label, $m)
             || preg_match('/\)\s*[- ]?\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)
-            || preg_match('/\b(?:16|32|64|128|256|512|1024)\s*G(?:B)?\s*[- ]\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)) {
+            || preg_match('/\b(?:16|32|64|128|256|512|1024)\s*G(?:B)?\s*[- ]\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)
+            || preg_match('/(?:^|[\s-])([A-Z])\s*-\s*(?=\d{1,2}\s*G(?:B)?\b)/iu', $label, $m)) {
             return strtoupper($m[1]);
         }
         return null;
@@ -114,6 +117,9 @@ class CatalogPriceUpdater
     private function cores(string $label, ?string $profile = null): ?int
     {
         if (($cores = $this->explicitCores($label)) !== null) return $cores;
+        if (preg_match('/\bV1\s*[- ]?\s*(PRO|PLUS)\b/iu', $label, $m)) return strtoupper($m[1]) === 'PRO' ? 4 : 8;
+        if ($profile === RadioVariantConfigurations::JUNSUN_PROFILE && preg_match('/\bV(?:[2-9]|[1-9]\d+)\b/iu', $label)) return 8;
+        if ($profile === RadioVariantConfigurations::SINOSMART_PROFILE) return app(RadioVariantConfigurations::class)->resolve($label, $profile, null, null)['cores'];
         if ($profile === RadioVariantConfigurations::PROFILE && app(RadioVariantConfigurations::class)->code($label) === 'P1L') return null;
         if (preg_match('/^\s*([PS])\d[\pL\pN]*/iu', $label, $m)) return strtoupper($m[1]) === 'P' ? 4 : 8;
         return null;
@@ -163,9 +169,21 @@ class CatalogPriceUpdater
         return array_values(array_filter($matches, fn ($offer, $i) => $scores[$i] === $best, ARRAY_FILTER_USE_BOTH));
     }
 
+    private function preferCheapestIdenticalOffer(array $matches): array
+    {
+        if (count($matches) < 2) return $matches;
+        $labels = array_unique(array_map(fn ($offer) => mb_strtolower(trim($offer['label'] ?? '')), $matches));
+        if (count($labels) !== 1) return $matches;
+        usort($matches, fn ($a, $b) => (float) $a['cost'] <=> (float) $b['cost']);
+        return [$matches[0]];
+    }
+
     private function compatibleNames(string $local, string $supplier, ?string $profile = null): bool
     {
         if ($this->variantVersion($local) !== $this->variantVersion($supplier)) return false;
+        $level = fn (string $name) => preg_match('/\b(?:LOWER|LOW)\b/iu', $name) ? 'low'
+            : (preg_match('/\b(?:HIGHER|HIGH)\b/iu', $name) ? 'high' : null);
+        if ($level($local) !== $level($supplier)) return false;
         $rules = app(RadioVariantConfigurations::class);
         $a = $rules->resolve($local, $profile, $this->memory($local), $this->cores($local, $profile));
         $b = $rules->resolve($supplier, $profile, $this->memory($supplier), $this->cores($supplier, $profile));
@@ -193,6 +211,8 @@ class CatalogPriceUpdater
             $p = ConfiguratorProduct::lockForUpdate()->findOrFail($productId);
             if (!$this->isRadio($p)) throw new \RuntimeException('Questa regola prezzo è riservata alle autoradio. Camere e altre categorie escluse.');
             if (app(RadioVariantConfigurations::class)->knownBrand($p->title)) foreach ($offers as &$offer) $offer['configuration_profile'] ??= RadioVariantConfigurations::PROFILE;
+            if (preg_match('/\bSINOSMART\b/i', $p->title.' '.json_encode($p->meta ?? []))) foreach ($offers as &$offer) $offer['configuration_profile'] ??= RadioVariantConfigurations::SINOSMART_PROFILE;
+            if (preg_match('/\bJUNSUN\b/i', $p->title)) foreach ($offers as &$offer) $offer['configuration_profile'] ??= RadioVariantConfigurations::JUNSUN_PROFILE;
             unset($offer);
             $sources = $this->sources($p);
             $variants = $p->variants()->when($variantId !== null, fn ($q) => $q->whereKey($variantId))->lockForUpdate()->get()->sortBy(fn ($v) => $this->variantOrder($v))->values();
@@ -237,6 +257,7 @@ class CatalogPriceUpdater
                 }
                 $matches = $this->preferPlainOffer($matches, $v->title ?: $v->option_value ?: '');
                 $matches = $this->nearestWarehouse($matches);
+                $matches = $this->preferCheapestIdenticalOffer($matches);
                 $candidates[$v->id] = $matches;
                 if (count($matches) === 1) {
                     $key = $matches[0]['source_id'].':'.($matches[0]['sku_id'] ?: $matches[0]['attr']);

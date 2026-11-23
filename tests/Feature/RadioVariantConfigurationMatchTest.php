@@ -116,4 +116,38 @@ class RadioVariantConfigurationMatchTest extends TestCase
             $this->assertSame(1, $s->apply($p->id, $s->offers($this->raw('OSSURET', [$label]), '123'), null, null, true, true)['skipped']);
         }
     }
+
+    public function test_v1_pro_and_v1_plus_determine_cores_for_matching_and_recreation(): void
+    {
+        $s = app(CatalogPriceUpdater::class);
+        $p = $this->product();
+        $four = $p->variants()->create(['title' => '4Core 2G 32G', 'price' => 100]);
+        $eight = $p->variants()->create(['title' => '8Core 2G 32G', 'price' => 100]);
+        $offers = $s->offers($this->raw('Other brand', ['V1 Pro (2G 32G)', 'V1 Plus (2G 32G)']), '123');
+
+        $this->assertSame('4Core 2G 32G', $s->recreatedVariantName($offers[0]['label']));
+        $this->assertSame('8Core 2G 32G', $s->recreatedVariantName($offers[1]['label']));
+        $this->assertSame(0, $s->apply($p->id, $offers, null, null, true, true)['skipped']);
+        $this->assertSame('1', $four->fresh()->meta['source_sku_id']);
+        $this->assertSame('2', $eight->fresh()->meta['source_sku_id']);
+    }
+
+    public function test_junsun_v2_and_later_are_eight_core_only(): void
+    {
+        $s = app(CatalogPriceUpdater::class);
+        $raw = $this->raw('Junsun', ['V2 (2G 32G)', 'V3 (4G 64G)', 'V7 (8G 256G)']);
+        $this->assertSame(RadioVariantConfigurations::JUNSUN_PROFILE, app(RadioVariantConfigurations::class)->profile($raw));
+        $offers = $s->offers($raw, '123');
+        foreach (['8Core 2G 32G', '8Core 4G 64G', '8Core 8G 256G'] as $i => $name) {
+            $this->assertSame($name, $s->recreatedVariantName($offers[$i]['label'], $offers[$i]['configuration_profile']));
+        }
+
+        $p = $this->product();
+        $four = $p->variants()->create(['title' => '4Core 2G 32G', 'price' => 100]);
+        $eight = $p->variants()->create(['title' => '8Core 2G 32G', 'price' => 100]);
+        $this->assertSame(1, $s->apply($p->id, [$offers[0]], null, null, true, true)['skipped']);
+        $this->assertNull($four->fresh()->meta['source_sku_id'] ?? null);
+        $this->assertSame('1', $eight->fresh()->meta['source_sku_id']);
+        $this->assertSame('2G 32G', $s->recreatedVariantName('V2 (2G 32G)'));
+    }
 }

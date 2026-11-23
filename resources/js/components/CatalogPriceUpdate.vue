@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { router, useForm } from '@inertiajs/vue3';
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import CopyProductTitle from '@/components/CopyProductTitle.vue';
 import CatalogPriceRules from '@/components/CatalogPriceRules.vue';
 
@@ -11,6 +11,8 @@ const props = defineProps<{ run?: { id: number; status: string; error?: string; 
 const form = useForm({});
 const deletingProduct = ref<number | null>(null);
 const deleteError = ref('');
+const findingProduct = ref<number | null>(null);
+const findError = ref('');
 const detailsOpen = ref(false);
 const openRows = ref<number[]>([]);
 const colorFilter = ref<PriceColor>('all');
@@ -42,6 +44,15 @@ const deleteProduct = (item: Item) => {
     });
 };
 const openSupplier = (url: string) => { window.open(url, '_blank', 'noopener,noreferrer'); };
+const findWithAutogenesi = (item: Item) => {
+    if (findingProduct.value !== null) return;
+    findingProduct.value = item.id; findError.value = '';
+    router.post(`/imported-products/${item.id}/find-with-autogenesi`, {}, {
+        preserveScroll: true,
+        onError: errors => { findError.value = errors.autogenesi || 'Ricerca AutoGenesi non completata.'; },
+        onFinish: () => { findingProduct.value = null; },
+    });
+};
 const done = computed(() => props.run?.items.filter(i => ['completed', 'error', 'manual_updated'].includes(i.status)).length || 0);
 const canReset = computed(() => !!props.run && ['blocked', 'stopped'].includes(props.run.status));
 const canResume = computed(() => !!props.run && ['blocked', 'stopped', 'completed'].includes(props.run.status)
@@ -70,11 +81,22 @@ const visibleItems = computed(() => {
 const setFilter = (color: PriceColor) => { colorFilter.value = color; detailsOpen.value = true; persistOpen(); };
 const labels: Record<string, string> = { name_matched: 'Tentato aggiornamento con nome variante con successo', manual_matched: 'Abbinamento manuale aggiornato con successo', linked_unpriced: 'SKU abbinato · costo da verificare', manual_updated: 'Abbinamento aggiornato', running: 'In corso', pending: 'In coda', completed: 'Completato', error: 'Errore', blocked: 'Autorizzazione o verifica richiesta', stopped: 'Fermato', raised: 'Prezzo aumentato', unchanged: 'Già sufficiente', skipped: 'Da verificare' };
 let timer: ReturnType<typeof setInterval> | undefined;
+let lastRefresh = 0;
+const refresh = () => {
+    if (!props.run || Date.now() - lastRefresh < 500) return;
+    lastRefresh = Date.now();
+    router.reload({ only: ['priceUpdate', 'products'], preserveScroll: true, preserveState: true });
+};
+const onMessage = (event: MessageEvent) => {
+    if (event.origin === window.location.origin && event.data?.type === 'catalog-price-update-changed') refresh();
+};
+const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+onMounted(() => { window.addEventListener('focus', refresh); window.addEventListener('message', onMessage); document.addEventListener('visibilitychange', onVisible); });
 watch(() => props.run?.status, status => {
     if (timer) clearInterval(timer);
     if (status === 'running') timer = setInterval(() => router.reload({ only: ['priceUpdate', 'products'], preserveScroll: true, preserveState: true }), 5000);
 }, { immediate: true });
-onUnmounted(() => { if (timer) clearInterval(timer); });
+onUnmounted(() => { if (timer) clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('message', onMessage); document.removeEventListener('visibilitychange', onVisible); });
 const action = (type: string) => form.post(type === 'start' ? '/imported-products/price-update' : `/imported-products/price-update/${props.run?.id}/${type}`, { preserveScroll: true });
 </script>
 
@@ -99,6 +121,7 @@ const action = (type: string) => form.post(type === 'start' ? '/imported-product
         <a v-if="run?.status === 'blocked' || Object.keys(form.errors).length" href="/autogenesi/aliexpress/callback" class="ml-3 text-blue-400 underline">Verifica autorizzazione AliExpress</a>
         <p v-for="(error, key) in form.errors" :key="key" class="mt-2 text-red-500">{{ error }}</p>
         <p v-if="deleteError" role="alert" class="mt-2 text-red-500">{{ deleteError }}</p>
+        <p v-if="findError" role="alert" class="mt-2 text-red-500">{{ findError }}</p>
         <div v-if="run" class="mt-4 text-sm">
             <p>{{ labels[run.status] }} · {{ done }}/{{ run.items.length }} prodotti · {{ run.counts.raised }} varianti aumentate · {{ run.counts.unchanged }} già sufficienti · {{ run.counts.skipped }} da verificare</p>
             <p v-if="run.error" class="mt-2 text-amber-500">{{ run.error }}</p>
@@ -122,6 +145,7 @@ const action = (type: string) => form.post(type === 'start' ? '/imported-product
                             </div>
                         </template>
                         <a v-if="item.status === 'error' || item.manual_updated || item.result?.skipped" :href="`/imported-products/${item.id}/variant-matcher?replace=${item.status === 'error' || !item.result?.variants.some(v => v.status === 'raised') ? 1 : 0}`" target="_blank" rel="opener" class="mt-3 inline-flex rounded border border-amber-500/50 px-3 py-2 text-sm hover:bg-amber-500/10">Apri abbinamento varianti ↗</a>
+                        <button v-if="item.status === 'error'" type="button" :disabled="findingProduct !== null" class="ml-2 rounded border border-sky-500 bg-sky-500/10 px-3 py-2 text-sm text-sky-300 disabled:opacity-50" @click="findWithAutogenesi(item)">{{ findingProduct === item.id ? 'AutoGenesi cerca…' : 'AutoGenesi' }}</button>
                     </details>
                     <p v-if="!visibleItems.length" class="py-3 text-muted-foreground">Nessun prodotto per questo filtro.</p>
                 </div>

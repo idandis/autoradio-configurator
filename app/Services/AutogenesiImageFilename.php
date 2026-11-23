@@ -35,7 +35,7 @@ class AutogenesiImageFilename
         return 'autogenesi/products/'.$sourceId.'/'.$this->withSuffix($name, Str::random(12)).'.'.$extension;
     }
 
-    private function stem(string $originalName): string
+    public function stem(string $originalName): string
     {
         $name = pathinfo(basename(str_replace('\\', '/', $originalName)), PATHINFO_FILENAME);
         $name = preg_replace('/[^\pL\pN._-]+/u', '-', $name) ?? '';

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ConfiguratorProduct;
 use App\Models\ConfiguratorVariant;
 use App\Services\AutogenesiAliExpressApi;
+use App\Services\AutogenesiApiImport;
 use App\Services\AutogenesiPrice;
 use App\Services\CatalogPriceUpdater;
 use Illuminate\Http\Request;
@@ -14,6 +15,54 @@ use Illuminate\Validation\ValidationException;
 
 class CatalogVariantMatchController extends Controller
 {
+    public function findWithAutogenesi(Request $request, ConfiguratorProduct $product, AutogenesiAliExpressApi $api, AutogenesiApiImport $import, CatalogPriceUpdater $updater)
+    {
+        abort_unless(app()->environment('local') && $updater->isRadio($product), 403);
+        $brand = trim(explode('|', (string) $product->brand)[0]);
+        $model = trim(preg_replace('/\s+Mk\d.*$/iu', '', preg_split('/\s*[|\/]\s*/u', (string) $product->model)[0]));
+        $vehicle = ['brand' => $brand, 'model' => $model, 'year_from' => (int) $product->year_from, 'year_to' => (int) $product->year_to];
+        if (!$brand || !$model || !$vehicle['year_from'] || !$vehicle['year_to']) {
+            return back()->withErrors(['autogenesi' => 'Marca, modello e anni della radio sono necessari per la ricerca AutoGenesi.']);
+        }
+        set_time_limit(180);
+        try {
+            $results = $api->search($request->user()->id, "radio {$brand} {$model} {$vehicle['year_from']}", 'best_match');
+            $chosen = null;
+            foreach (array_slice($results['products'], 0, 12) as $candidate) {
+                if (!$import->relevant($candidate['title'], $vehicle)) continue;
+                try {
+                    $raw = $api->product($request->user()->id, $candidate['id']);
+                    if (!$import->headUnit($raw, $vehicle) || !$this->coversVehicleYears((string) data_get($raw, 'ae_item_base_info_dto.subject'), $vehicle)) continue;
+                    $offers = $updater->offers($raw, $candidate['id']);
+                    if (!$offers) continue;
+                    $chosen = ['id' => $candidate['id'], 'offers' => $offers];
+                    break;
+                } catch (\RuntimeException $e) {
+                    if (preg_match('/autorizzazione|token|session/i', $e->getMessage())) throw $e;
+                }
+            }
+            if (!$chosen) return back()->withErrors(['autogenesi' => 'Nessuna autoradio compatibile con varianti disponibili trovata tramite API.']);
+            DB::transaction(function () use ($product, $chosen, $updater) {
+                $current = $product->newQuery()->lockForUpdate()->findOrFail($product->id);
+                $this->replaceLink($current, $chosen['id'], 0, $updater);
+                $updater->apply($current->id, $chosen['offers'], null, null, false, true);
+            });
+            return redirect()->route('imported-products.sheet', $product);
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['autogenesi' => $e->getMessage()]);
+        }
+    }
+
+    private function coversVehicleYears(string $title, array $vehicle): bool
+    {
+        preg_match_all('/\b((?:19|20)\d{2})\s*[-–—]\s*((?:19|20)\d{2})\b/u', $title, $ranges, PREG_SET_ORDER);
+        foreach ($ranges as $range) {
+            if ((int) $range[1] <= $vehicle['year_from'] && (int) $range[2] >= $vehicle['year_to']) return true;
+        }
+        if ($vehicle['year_from'] === $vehicle['year_to']) return (bool) preg_match('/\b'.$vehicle['year_from'].'\b/', $title);
+        return false;
+    }
+
     public function reprice(ConfiguratorProduct $product, ConfiguratorVariant $variant, AutogenesiPrice $price, CatalogPriceUpdater $updater, AutogenesiAliExpressApi $api)
     {
         abort_unless(app()->environment('local'), 403);
@@ -182,7 +231,10 @@ class CatalogVariantMatchController extends Controller
         foreach ($offers as $offer) {
             $name = $updater->recreatedVariantName($offer['label'], $offer['configuration_profile'] ?? null);
             if ($offer['sku_id'] === '' || $name === null) continue;
-            if (!isset($eligible[$name]) || (float) $offer['cost'] < (float) $eligible[$name]['cost'])
+            if (!isset($eligible[$name])
+                || (bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) > (bool) preg_match('/\bDVR\b/iu', $offer['label'])
+                || ((bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) === (bool) preg_match('/\bDVR\b/iu', $offer['label'])
+                    && (float) $offer['cost'] < (float) $eligible[$name]['cost']))
                 $eligible[$name] = [...$offer, 'clean_name' => $name];
         }
         $eligible = array_values($eligible);

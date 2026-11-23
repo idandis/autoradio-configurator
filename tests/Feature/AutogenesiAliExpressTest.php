@@ -188,9 +188,9 @@ class AutogenesiAliExpressTest extends TestCase
         app(AutogenesiAliExpressAuth::class)->exchangePending(auth()->id());
         Http::swap(new \Illuminate\Http\Client\Factory);
         Http::preventStrayRequests();
-        Http::fake(['api-sg.aliexpress.com/sync' => Http::response(['aliexpress_ds_text_search_response' => ['code' => '00', 'data' => ['totalCount' => 1, 'products' => ['selection_search_product' => [
+        Http::fake(['api-sg.aliexpress.com/sync' => Http::response(['aliexpress_ds_text_search_response' => ['code' => '00', 'data' => ['totalCount' => 1, 'products' => [
             ['itemId' => '12345', 'title' => 'Radio Android Hyundai Kona 2017-2020', 'salePrice' => '100', 'salePriceCurrency' => 'CNY', 'targetSalePrice' => '13.00', 'orders' => '1.2k+'],
-        ]]]]])]);
+        ]] ]])]);
         $this->post('/autogenesi/aliexpress/search', ['query' => 'radio Hyundai Kona 2017 2020'])->assertRedirect()->assertSessionHas('aliexpress_search.products.0.price', 13.0);
         $this->postJson('/autogenesi/aliexpress/search', ['query' => 'radio Hyundai Kona 2017 2020'])->assertOk()->assertJsonPath('products.0.price', 13)->assertJsonPath('products.0.id', '12345');
         $this->assertSame(1200, app(\App\Services\AutogenesiAliExpressApi::class)->search(auth()->id(), 'radio Hyundai Kona 2017 2020')['products'][0]['sales']);
@@ -222,6 +222,20 @@ class AutogenesiAliExpressTest extends TestCase
             ->assertJsonPath('scanned', 23)->assertJsonPath('pages', 2);
         Http::assertSentCount(2);
         Http::assertSent(fn ($r) => $r['keyWord'] === 'radio mercedes w210 2000' && $r['pageIndex'] === '2');
+    }
+
+    public function test_api_search_rejects_recommendation_fallback(): void
+    {
+        Cache::put('autogenesi.aliexpress.code.'.auth()->id(), Crypt::encryptString('code'), 60);
+        app(AutogenesiAliExpressAuth::class)->exchangePending(auth()->id());
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(['api-sg.aliexpress.com/sync' => Http::response(['aliexpress_ds_text_search_response' => [
+            'code' => '00', 'data' => ['totalCount' => 0, 'products' => ['selection_search_product' => [
+                ['itemId' => '123', 'title' => 'Radio Volkswagen Caddy 2005 Android', 'type' => 'recommend'],
+            ]]],
+        ]])]);
+        $this->postJson('/autogenesi/aliexpress/search', ['query' => 'radio Volkswagen Caddy 2005'])
+            ->assertStatus(422)->assertJsonPath('message', 'AliExpress ha restituito solo prodotti consigliati, senza risultati della ricerca. Riprova più tardi.');
     }
 
     public function test_api_failure_is_safe_and_expired_token_stops_calls(): void
@@ -270,6 +284,8 @@ class AutogenesiAliExpressTest extends TestCase
             $this->postJson('/autogenesi/aliexpress/search', ['query' => 'radio Toyota', 'sort_by' => $sort])->assertOk()->assertJsonPath('products.0.id', $first)->assertJsonPath('sort_by', $sort);
         }
         Http::assertSentCount(3);
+        Http::assertSent(fn ($r) => ($r['sortBy'] ?? null) === 'min_price,asc');
+        Http::assertSent(fn ($r) => ($r['sortBy'] ?? null) === 'orders,desc');
     }
 
     public function test_persistent_provider_failure_stops_after_two_calls(): void

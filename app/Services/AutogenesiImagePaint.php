@@ -39,7 +39,7 @@ class AutogenesiImagePaint
                 if ($i === false) throw new RuntimeException('La foto è cambiata durante la modifica.');
                 $images[$i] = array_replace($images[$i], ['path' => $target, 'sha256' => hash('sha256', $bytes),
                     'original' => $image['original'] ?? $image, 'manually_painted' => true], $attributes);
-                unset($images[$i]['shopify_file_reference'], $images[$i]['shopify_url'], $images[$i]['public_url']);
+                unset($images[$i]['shopify_file_reference'], $images[$i]['original_name'], $images[$i]['shopify_url'], $images[$i]['public_url']);
                 $current->update(['images' => $images]);
             });
         } catch (\Throwable $e) {

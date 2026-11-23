@@ -27,14 +27,15 @@ class SyncMissingShopifyIds implements ShouldQueue
         $state = ['status' => 'running', 'total' => 0, 'checked' => 0, 'products' => 0, 'variants' => 0, 'missing' => 0, 'unmatched' => 0, 'errors' => 0];
         try {
             $query = ConfiguratorProduct::query()->where(fn ($q) => $q
-                ->whereHas('variants', fn ($v) => $v->whereNull('shopify_variant_id'))
+                ->where('category', 'screen')
+                ->orWhereHas('variants', fn ($v) => $v->whereNull('shopify_variant_id'))
                 ->orWhereNull('meta->shopify_product_id'));
             $state['total'] = $query->count();
             Cache::put($key, $state, now()->addDay());
             $query->with('variants')->orderBy('id')->chunkById(25, function ($products) use ($sync, $key, &$state) {
                 foreach ($products as $product) {
                     try {
-                        $result = $sync->sync($product);
+                        $result = $sync->sync($product, $product->category === 'screen');
                         $state['products'] += $result['status'] === 'updated' ? 1 : 0;
                         $state['variants'] += $result['variants'];
                         $state[$result['status'] === 'missing' ? 'missing' : ($result['status'] === 'error' ? 'errors' : 'unmatched')]

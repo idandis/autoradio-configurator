@@ -381,7 +381,7 @@ class AutogenesiTest extends TestCase
         $this->assertSame([1024, 1024], [$edited['width'], $edited['height']]);
         $this->assertSame($before[1], $edited['original']);
         Storage::disk('local')->assertExists([$edited['path'], $before[1]['path']]);
-        $this->assertNotContains($before[1]['source_url'], array_column(app(AutogenesiExport::class)->rows($p), 'Image Src'));
+        $this->assertStringNotContainsString($before[1]['source_url'], app(AutogenesiExport::class)->rows($p)[0]['Image Src']);
         $this->get('/autogenesi/'.$p->id.'/images/0?v='.$edited['sha256'].'&download=1')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         Http::assertSent(function ($r) {
             return !$r->isMultipart() && !$r->hasFile('image')
@@ -395,7 +395,7 @@ class AutogenesiTest extends TestCase
         $this->post('/autogenesi/'.$p->id.'/images/0/restore', ['image_id' => $edited['sha256']])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($before, $p->fresh()->images);
         Storage::disk('local')->assertMissing($edited['path']);
-        $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/'.$before[1]['sha256'].'.png', array_column(app(AutogenesiExport::class)->rows($p->fresh()), 'Image Src'));
+        $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/'.$before[1]['sha256'].'.png', explode(';', app(AutogenesiExport::class)->rows($p->fresh())[0]['Image Src']));
         $this->assertSame('draft', $p->fresh()->status);
     }
 
@@ -480,7 +480,7 @@ class AutogenesiTest extends TestCase
         $this->assertSame('cruscotto_prima_dopo', $images[3]['role']);
         $uploaded = collect($images)->firstWhere('uploaded', true);
         $this->assertFalse($uploaded['square_cropped']);
-        $this->assertCount(4, array_filter(array_column(app(AutogenesiExport::class)->rows($p->fresh()), 'Image Src')));
+        $this->assertCount(4, explode(';', app(AutogenesiExport::class)->rows($p->fresh())[0]['Image Src']));
         $this->get('/autogenesi')->assertInertia(fn (Assert $page) => $page->where('products.0.images.2.local_only', true));
     }
 
@@ -499,7 +499,7 @@ class AutogenesiTest extends TestCase
         $this->assertMatchesRegularExpression('/Cruscotto-[A-Za-z0-9]+-B\.png$/', $images[1]['path']);
 
         $rows = app(AutogenesiExport::class)->rows($p->fresh());
-        $urls = array_column($rows, 'Image Src');
+        $urls = explode(';', $rows[0]['Image Src']);
         $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/Cruscotto-A.png', $urls);
         $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/Cruscotto-B.png', $urls);
 
@@ -877,7 +877,7 @@ class AutogenesiTest extends TestCase
         $this->assertNull($image['uncropped_path']);
         $original = getimagesize(Storage::disk('local')->path($image['path']));
         $this->assertSame([600, 300], [$original[0], $original[1]]);
-        $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/'.$image['sha256'].'.png', array_column(app(AutogenesiExport::class)->rows($p), 'Image Src'));
+        $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/'.$image['sha256'].'.png', explode(';', app(AutogenesiExport::class)->rows($p)[0]['Image Src']));
         $this->fakeImageEdit();
         $this->actingAs(User::factory()->create(['is_admin' => true]));
         $this->post('/autogenesi/'.$p->id.'/images/1/ai', ['image_id' => $image['sha256']])->assertSessionHasNoErrors();
@@ -920,19 +920,16 @@ class AutogenesiTest extends TestCase
         $this->assertSame('684', $rows[0]['Variant Price']);
         $this->assertSame('', $rows[0]['ID']);
         $this->assertSame('', $rows[0]['Variant ID']);
+        $this->assertSame('MERGE', $rows[0]['Command']);
+        $this->assertSame('REPLACE', $rows[0]['Variant Command']);
+        $this->assertSame('REPLACE', $rows[0]['Image Command']);
         $this->assertSame('', $rows[0]['Price / Italia']);
         $this->assertSame('ARC', $rows[0]['Vendor']);
         $this->assertSame(AutogenesiTemplateExport::RADIO_CATEGORY, $rows[0]['Category']);
         $this->assertSame('Variantes', $rows[0]['Option1 Name']);
         foreach (AutogenesiTemplateExport::CHANNELS as $channel => $value) $this->assertSame($value, $rows[0][$channel]);
-        $this->assertSame('', $rows[1]['Variant SKU']);
         $this->assertNotSame('', $rows[0]['Body HTML']);
-        $this->assertSame('', $rows[1]['Body HTML']);
-        $this->assertSame('', $rows[2]['Body HTML']);
-        $this->assertSame('', $rows[1][AutogenesiTemplateExport::BRAND]);
-        $this->assertArrayNotHasKey(AutogenesiTemplateExport::SOURCE, $rows[1]);
-        $this->assertSame($p->title, $rows[1]['Title']);
-        $this->assertSame($p->handle, $rows[1]['Handle']);
+        $this->assertCount(1, $rows);
         $columns = json_decode(file_get_contents(resource_path('autogenesi/export-columns.json')), true);
         $this->assertSame($columns, array_slice(array_keys($rows[0]), 0, count($columns)));
         $required = (new \ReflectionClass(ConfiguratorCsvImporter::class))->getConstant('REQUIRED_HEADERS');
@@ -946,7 +943,7 @@ class AutogenesiTest extends TestCase
         $images = $p->images;
         $images[1]['role'] = 'cruscotto_da_verificare';
         $p->images = $images;
-        $this->assertSame(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/'.$images[1]['sha256'].'.png', $e->rows($p)[1]['Image Src']);
+        $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/'.$images[1]['sha256'].'.png', explode(';', $e->rows($p)[0]['Image Src']));
     }
 
     public function test_export_analysis_flags_private_images_without_using_their_old_supplier_urls(): void
@@ -961,7 +958,7 @@ class AutogenesiTest extends TestCase
         $images[2]['role'] = 'cruscotto_prima_dopo';
         $p->update(['images' => $images]);
         $template = app(AutogenesiTemplateExport::class);
-        $this->assertSame(['', '', ''], array_column($template->rows($p), 'Image Src'));
+        $this->assertSame([''], array_column($template->rows($p), 'Image Src'));
         $analysis = collect($template->analysis($p));
         $this->assertSame('Da completare', $analysis->firstWhere('Campo', 'Image Src')['Stato']);
         $this->assertSame('Da completare', $analysis->firstWhere('Campo', AutogenesiTemplateExport::DASHBOARD)['Stato']);
@@ -983,9 +980,8 @@ class AutogenesiTest extends TestCase
         $this->assertCount(1, $files);
         $this->assertStringEndsWith('-autogenesi.xlsx', $files[0]);
         $book = IOFactory::load(Storage::disk('local')->path($files[0]));
-        $this->assertSame('Products', $book->getSheet(0)->getTitle());
-        $this->assertSame(1, $book->getSheetCount());
-        $rows = $book->getSheet(0)->toArray();
+        $this->assertContains('Products', $book->getSheetNames());
+        $rows = $book->getSheetByName('Products')->toArray();
         $headers = array_shift($rows);
         foreach ($rows as $values) {
             $row = array_combine($headers, $values);
@@ -1135,7 +1131,7 @@ class AutogenesiTest extends TestCase
         $p = $this->import();
         $id = $p->images[0]['sha256'];
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->patch('/autogenesi/'.$p->id.'/images/layout', ['dashboard_image_id' => $id, 'shopify_file_reference' => 'originale.jpg'])
+        $this->patch('/autogenesi/'.$p->id.'/images/layout', ['dashboard_image_id' => $id, 'shopify_file_reference' => 'originale.png'])
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->fakeImageEdit();
         $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $id])->assertRedirect()->assertSessionHasNoErrors();
@@ -1143,12 +1139,12 @@ class AutogenesiTest extends TestCase
         $this->assertTrue($edited['dashboard_selected']);
         $this->assertNotSame($id, $edited['sha256']);
         $this->assertArrayNotHasKey('shopify_file_reference', $edited);
-        $this->assertSame($edited['sha256'].'.png', app(AutogenesiTemplateExport::class)->rows($p->fresh())[0][AutogenesiTemplateExport::DASHBOARD]);
+        $this->assertSame([$edited['sha256'].'.png'], json_decode(app(AutogenesiTemplateExport::class)->rows($p->fresh())[0][AutogenesiTemplateExport::DASHBOARD], true));
         $this->post('/autogenesi/'.$p->id.'/images/0/restore', ['image_id' => $edited['sha256']])->assertRedirect()->assertSessionHasNoErrors();
         $restored = \App\Services\AutogenesiImageLayout::dashboard($p->fresh());
         $this->assertSame($id, $restored['sha256']);
         $this->assertTrue($restored['dashboard_selected']);
-        $this->assertSame('originale.jpg', $restored['shopify_file_reference']);
+        $this->assertSame('originale.png', $restored['shopify_file_reference']);
     }
 
     public function test_manual_chrome_import_accepts_years_after_2020(): void

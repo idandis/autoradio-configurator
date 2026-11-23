@@ -141,7 +141,7 @@ class AutogenesiCatalogImportTest extends TestCase
         $this->assertSame([$first->body_html, null, $second->body_html, null], array_column($rows, 'Body HTML'));
         $this->assertSame(['PEUGEOT', null, 'PEUGEOT', null], array_column($rows, AutogenesiTemplateExport::BRAND));
         $this->assertSame(['Active', 'Active', 'Active', 'Active'], array_column($rows, 'Status'));
-        $this->assertSame(['Products'], $book->getSheetNames());
+        $this->assertContains('Products', $book->getSheetNames());
         Http::assertNothingSent();
     }
 
@@ -150,8 +150,9 @@ class AutogenesiCatalogImportTest extends TestCase
         $draft = $this->draft();
         $this->get('/autogenesi/'.$draft->id.'/export')->assertDownload();
         $rows = app(AutogenesiTemplateExport::class)->rows($draft);
+        $urls = explode(';', $rows[0]['Image Src']);
         foreach ($draft->images as $index => $image) {
-            $url = $rows[$index]['Image Src'];
+            $url = $urls[$index];
             $this->assertStringStartsWith('https://www.autoradioitaliano.it/storage/autogenesi/catalog/123/', $url);
             $relative = substr(parse_url($url, PHP_URL_PATH), strlen('/storage/'));
             $bytes = Storage::disk('public')->get($relative);
@@ -238,25 +239,77 @@ class AutogenesiCatalogImportTest extends TestCase
         $draft = $this->draft();
         $ids = array_column($draft->images, 'sha256');
         $url = '/autogenesi/'.$draft->id.'/images/layout';
-        $this->patch($url, ['dashboard_image_id' => $ids[0], 'shopify_file_reference' => 'cruscotto-peugeot.jpg'])
+        $this->patch($url, ['dashboard_image_id' => $ids[0], 'shopify_file_reference' => 'cruscotto-peugeot'])
             ->assertRedirect()->assertSessionHasNoErrors();
+        Storage::disk('public')->assertExists('autogenesi/catalog/123/cruscotto-peugeot.png');
         $this->patch($url, ['order' => array_reverse($ids)])->assertRedirect()->assertSessionHasNoErrors();
         $current = $draft->fresh();
         $this->assertSame(array_reverse($ids), array_column($current->images, 'sha256'));
         $this->assertSame($ids[0], \App\Services\AutogenesiImageLayout::dashboard($current)['sha256']);
         $rows = app(AutogenesiTemplateExport::class)->rows($current);
         $this->assertStringContainsString($ids[1], $rows[0]['Image Src']);
-        $this->assertSame('cruscotto-peugeot.jpg', $rows[0][AutogenesiTemplateExport::DASHBOARD]);
+        $this->assertSame('["cruscotto-peugeot.png"]', $rows[0][AutogenesiTemplateExport::DASHBOARD]);
+        $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/123/cruscotto-peugeot.png', explode(';', $rows[0]['Image Src']));
+        $this->assertSame('', $rows[1]['Image Src']);
         $this->assertSame('', $rows[1][AutogenesiTemplateExport::DASHBOARD]);
         $this->assertSame($draft->variants, $current->variants);
         $this->post('/autogenesi/'.$draft->id.'/import-configurator')->assertRedirect()->assertSessionHasNoErrors();
         $p = ConfiguratorProduct::firstOrFail();
         $this->assertStringContainsString($ids[1], $p->image_url);
         $this->assertCount(1, $p->meta['original_dashboard_images']);
-        $this->assertStringContainsString($ids[0], $p->meta['original_dashboard_images'][0]['url']);
+        $this->assertStringEndsWith('/cruscotto-peugeot.png', $p->meta['original_dashboard_images'][0]['url']);
         $this->patch($url, ['dashboard_image_id' => null])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertNull(\App\Services\AutogenesiImageLayout::dashboard($draft->fresh()));
         $this->assertSame('', app(AutogenesiTemplateExport::class)->rows($draft->fresh())[0][AutogenesiTemplateExport::DASHBOARD]);
+    }
+
+    public function test_catalog_dashboard_filename_renames_physical_photo_and_export_url(): void
+    {
+        $draft = $this->draft();
+        $this->post('/autogenesi/'.$draft->id.'/import-configurator')->assertSessionHasNoErrors();
+        $p = ConfiguratorProduct::firstOrFail();
+        $old = $p->image_url;
+        $sheet = \App\Models\CatalogProductSheet::fromCatalog($p);
+        $id = $sheet->images[0]['sha256'];
+        $this->patch('/imported-products/'.$p->id.'/sheet/images/layout', [
+            'dashboard_image_id' => $id, 'reference_image_id' => $id, 'shopify_file_reference' => 'cruscotto-nuovo',
+        ])->assertSessionHasNoErrors();
+        $p->refresh();
+        $new = '/storage/autogenesi/catalog/123/cruscotto-nuovo.png';
+        $this->assertSame($new, $p->image_url);
+        $this->assertSame($new, $p->variants()->first()->image_url);
+        $this->assertSame('cruscotto-nuovo.png', $p->meta['original_dashboard_images'][0]['shopify_file_reference']);
+        Storage::disk('public')->assertExists(substr($new, 9));
+        Storage::disk('public')->assertMissing(substr($old, 9));
+        $this->get($new)->assertOk();
+    }
+
+    public function test_dashboard_filename_cannot_overwrite_a_different_photo(): void
+    {
+        $draft = $this->draft();
+        $images = $draft->images;
+        $target = 'autogenesi/catalog/123/occupato.png';
+        $other = Storage::disk('local')->get($images[1]['path']);
+        Storage::disk('public')->put($target, $other);
+        $this->patch('/autogenesi/'.$draft->id.'/images/layout', [
+            'dashboard_image_id' => $images[0]['sha256'], 'shopify_file_reference' => 'occupato',
+        ])->assertSessionHasErrors('layout');
+        $this->assertSame($images, $draft->fresh()->images);
+        $this->assertSame($other, Storage::disk('public')->get($target));
+    }
+
+    public function test_draft_dashboard_filename_replaces_previous_public_name(): void
+    {
+        $draft = $this->draft();
+        $id = $draft->images[0]['sha256'];
+        $url = '/autogenesi/'.$draft->id.'/images/layout';
+        $this->patch($url, ['dashboard_image_id' => $id, 'shopify_file_reference' => 'vecchio'])->assertSessionHasNoErrors();
+        Storage::disk('public')->assertExists('autogenesi/catalog/123/vecchio.png');
+        $this->patch($url, ['reference_image_id' => $id, 'shopify_file_reference' => 'nuovo'])->assertSessionHasNoErrors();
+        Storage::disk('public')->assertMissing('autogenesi/catalog/123/vecchio.png');
+        Storage::disk('public')->assertExists('autogenesi/catalog/123/nuovo.png');
+        $rows = app(AutogenesiTemplateExport::class)->rows($draft->fresh());
+        $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/123/nuovo.png', explode(';', $rows[0]['Image Src']));
     }
 
     public function test_multiple_dashboard_photos_export_comma_separated_and_reach_catalog(): void
@@ -269,7 +322,7 @@ class AutogenesiCatalogImportTest extends TestCase
         $this->assertCount(count($ids), \App\Services\AutogenesiImageLayout::dashboards($draft->fresh()));
         $this->patch($url, ['order' => array_reverse($ids)])->assertSessionHasNoErrors();
         $rows = app(AutogenesiTemplateExport::class)->rows($draft->fresh());
-        $this->assertSame($ids[1].'.png, originale-frontale.png', $rows[0][AutogenesiTemplateExport::DASHBOARD]);
+        $this->assertSame(json_encode([$ids[1].'.png', 'originale-frontale.png']), $rows[0][AutogenesiTemplateExport::DASHBOARD]);
         $this->assertSame('', $rows[1][AutogenesiTemplateExport::DASHBOARD]);
         $this->post('/autogenesi/'.$draft->id.'/import-configurator')->assertSessionHasNoErrors();
         $p = ConfiguratorProduct::firstOrFail();
@@ -300,7 +353,7 @@ class AutogenesiCatalogImportTest extends TestCase
         }
         $this->patch($url, ['dashboard_image_id' => $ids[1], 'shopify_file_reference' => 'gid://shopify/MediaImage/123'])
             ->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame('gid://shopify/MediaImage/123', app(AutogenesiTemplateExport::class)->rows($draft->fresh())[0][AutogenesiTemplateExport::DASHBOARD]);
+        $this->assertSame('["gid://shopify/MediaImage/123"]', app(AutogenesiTemplateExport::class)->rows($draft->fresh())[0][AutogenesiTemplateExport::DASHBOARD]);
     }
 
     public function test_bulk_catalog_import_deletes_all_drafts_only_after_success_and_keeps_catalog_images_and_supplier_link(): void

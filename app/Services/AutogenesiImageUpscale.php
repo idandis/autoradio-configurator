@@ -56,7 +56,7 @@ class AutogenesiImageUpscale
                 $images[$index] = array_replace($images[$index], ['path' => $target, 'width' => $width,
                     'height' => $height, 'sha256' => hash('sha256', $bytes), 'original' => $original,
                     'resolution_upscaled' => true, 'sharpness' => $sharpness]);
-                unset($images[$index]['shopify_file_reference'], $images[$index]['shopify_url'], $images[$index]['public_url']);
+                unset($images[$index]['shopify_file_reference'], $images[$index]['original_name'], $images[$index]['shopify_url'], $images[$index]['public_url']);
                 $current->update(['images' => $images]);
             });
         } catch (\Throwable $e) {

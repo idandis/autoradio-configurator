@@ -16,7 +16,12 @@ const message = ref('');
 const showReplacement = ref(false);
 const replacementUrl = ref('');
 const previewUrl = ref('');
+const supplierFilter = ref('');
 const comparison = ref<{ app: LocalVariant[]; aliexpress: SupplierVariant[]; errors: string[] } | null>(null);
+const filteredSupplierVariants = computed(() => {
+    const query = supplierFilter.value.trim().toLocaleLowerCase();
+    return (comparison.value?.aliexpress || []).filter(v => !query || v.label.toLocaleLowerCase().includes(query));
+});
 const supplierUrl = computed(() => previewUrl.value || comparison.value?.aliexpress.find(v => v.available)?.url || comparison.value?.aliexpress[0]?.url || '');
 onMounted(() => { if (props.autoLoad) load(); });
 function back() {
@@ -24,10 +29,11 @@ function back() {
         window.opener.location.reload();
         window.close();
     }
-    if (!window.closed) window.location.href = '/imported-products';
+    if (!window.closed) window.location.href = `/imported-products/${props.productId}/sheet`;
 }
 function refreshParent() {
-    if (!props.autoLoad) router.reload({ only: ['products', 'priceUpdate'], preserveScroll: true, preserveState: true });
+    if (props.autoLoad) window.opener?.postMessage({ type: 'catalog-price-update-changed' }, window.location.origin);
+    else router.reload({ only: ['products', 'priceUpdate'], preserveScroll: true, preserveState: true });
 }
 function sortApp() {
     comparison.value?.app.sort((a, b) => {
@@ -110,7 +116,7 @@ function savePrice(variant: LocalVariant) {
     busy.value = true; error.value = ''; message.value = '';
     router.patch(`/imported-products/${props.productId}/variants`, { variants: [{ id: variant.id, price: value }] }, {
         preserveScroll: true, preserveState: true,
-        onSuccess: () => { variant.price = value; sortApp(); message.value = 'Prezzo finale modificato e salvato nel DB.'; },
+        onSuccess: () => { variant.price = value; sortApp(); message.value = 'Prezzo finale modificato e salvato nel DB.'; refreshParent(); },
         onError: errors => { error.value = Object.values(errors).join(' ') || 'Prezzo non salvato.'; },
         onFinish: () => { busy.value = false; },
     });
@@ -198,8 +204,8 @@ async function createVersion() {
             <p v-for="(warning, i) in comparison.errors" :key="i" class="my-2 text-amber-500">{{ warning }}</p>
             <div class="grid gap-3 md:grid-cols-2 md:items-start">
                 <div tabindex="0" aria-label="Scorri varianti app" class="min-w-0 md:max-h-[calc(100dvh-12rem)] md:overflow-y-auto md:overscroll-contain md:pr-2"><h3 class="mb-2 font-semibold">Varianti app</h3>
-                    <p class="mb-2 text-xs text-amber-400">Ricrea nel formato XCore RAM ROM, oppure RAM ROM se i core non sono leggibili. Esclude DVR e 360; a parità di configurazione sceglie il costo più basso. Le varianti senza RAM/ROM sono evidenziate in giallo e non importate.</p>
-                    <p class="mb-3 text-xs text-muted-foreground">Tenta abbinamento usa nome, RAM/memoria e caratteristiche: esclude DVR/360 e salva solo corrispondenze univoche, con prezzi ricalcolati dalla regola.</p>
+                    <p class="mb-2 text-xs text-amber-400">Ricrea nel formato XCore RAM ROM, oppure RAM ROM se i core non sono leggibili. Esclude 360; usa DVR solo se manca la stessa configurazione normale, senza scrivere DVR nel nome. A parità sceglie il costo più basso. Le varianti senza RAM/ROM sono evidenziate in giallo e non importate.</p>
+                    <p class="mb-3 text-xs text-muted-foreground">Tenta abbinamento usa nome, RAM/memoria e caratteristiche: esclude 360, preferisce la versione senza DVR e salva solo corrispondenze univoche, con prezzi ricalcolati dalla regola.</p>
                     <div v-if="adding" class="mb-3 rounded border border-emerald-500 bg-emerald-500/10 p-3">
                         <label class="block text-sm">Nome nuova variante (facoltativo)<input v-model="newTitle" maxlength="255" :disabled="busy" class="mt-1 w-full rounded border bg-background p-2" placeholder="8Core 8GB 128GB" /></label>
                         <p class="mt-2 text-xs">Clicca una variante AliExpress a destra per abbinarla ora, oppure aggiungila senza abbinamento. Per aggiungerla senza abbinamento serve il nome; il prezzo potrai impostarlo dopo.</p>
@@ -220,15 +226,16 @@ async function createVersion() {
                     <button type="button" :disabled="busy || comparison.app.length < 2" class="shrink-0 rounded border border-red-500/50 px-2 py-1 text-xs text-red-500 disabled:opacity-40" :aria-label="`Elimina variante ${v.label}`" :title="comparison.app.length < 2 ? 'Deve rimanere almeno una variante' : 'Elimina variante app'" @click.stop.prevent="removeVariant(v)">Elimina</button>
                     </div>
                 </div>
-                <div tabindex="0" aria-label="Scorri varianti AliExpress" class="min-w-0 md:max-h-[calc(100dvh-12rem)] md:overflow-y-auto md:overscroll-contain md:pr-2"><h3 class="mb-2 font-semibold">Varianti AliExpress</h3>
-                    <div v-for="v in comparison.aliexpress" :key="v.source_id + ':' + v.sku_id" class="mb-2 rounded-lg border p-3" :class="v.available && !v.recreate_name ? 'border-amber-400 bg-amber-400/15' : ''">
+                <div tabindex="0" aria-label="Scorri varianti AliExpress" class="min-w-0 md:max-h-[calc(100dvh-12rem)] md:overflow-y-auto md:overscroll-contain md:pr-2"><div class="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 class="font-semibold">Varianti AliExpress</h3><input v-model="supplierFilter" type="search" aria-label="Cerca varianti AliExpress" placeholder="Cerca nelle varianti…" class="min-w-40 flex-1 rounded border bg-background px-3 py-1.5 text-sm sm:max-w-xs" /></div>
+                    <div v-for="v in filteredSupplierVariants" :key="v.source_id + ':' + v.sku_id" class="mb-2 rounded-lg border p-3" :class="v.available && !v.recreate_name ? 'border-amber-400 bg-amber-400/15' : ''">
                         <div class="mb-1 flex items-center justify-between gap-2"><span class="select-text font-medium">{{ v.label }}</span><CopyProductTitle :title="v.label" text="Copia nome" /></div>
                         <p v-if="v.available && !v.recreate_name" class="mb-1 text-xs text-amber-300">RAM/ROM non leggibili: esclusa da RICREA VARIANTI.</p>
                         <button type="button" :disabled="busy || (selected === null && !adding) || !v.available" class="block w-full text-left enabled:hover:text-emerald-500 disabled:opacity-50" @click="match(v)"><span class="block text-xs">{{ v.available ? `Costo ${v.cost} € · minimo formula ${v.minimum} € · clicca per abbinare` : 'Non disponibile con costo EUR verificabile' }}</span>
                         <span class="block text-xs text-muted-foreground">Prodotto {{ v.source_id }} · SKU {{ v.sku_id }}</span>
                         </button>
                     </div>
-                    <p v-if="!comparison.aliexpress.length" class="text-amber-500">Nessuna variante leggibile dal fornitore. Usa l’elenco da ricercare in AutoGenesi.</p>
+                    <p v-if="comparison.aliexpress.length && !filteredSupplierVariants.length" class="text-muted-foreground">Nessuna variante contiene «{{ supplierFilter }}».</p>
+                    <p v-else-if="!comparison.aliexpress.length" class="text-amber-500">Nessuna variante leggibile dal fornitore. Usa l’elenco da ricercare in AutoGenesi.</p>
                 </div>
             </div>
         </template>

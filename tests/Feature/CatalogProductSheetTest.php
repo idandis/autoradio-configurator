@@ -68,6 +68,18 @@ class CatalogProductSheetTest extends TestCase
         $this->assertSame('Universal', $p->fresh()->model);
     }
 
+    public function test_product_sheet_updates_primary_supplier_link(): void
+    {
+        $p = $this->product(); $v = $p->variants()->firstOrFail();
+        $url = 'https://es.aliexpress.com/item/456.html';
+        $this->patch('/imported-products/'.$p->id.'/sheet', [
+            'title' => $p->title, 'body_html' => $p->body_html, 'source_url' => $url,
+            'variants' => [['sku' => 'CAT-'.$v->id, 'label' => $v->title, 'supplier_price' => '100.00', 'selling_price' => '310.25']],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame($url, $p->fresh()->meta['source_url']);
+        $this->get('/imported-products/'.$p->id.'/sheet')->assertInertia(fn (Assert $page) => $page->where('products.0.source_url', $url));
+    }
+
     public function test_images_upload_crop_layout_and_removal_update_catalog_immediately(): void
     {
         $p = $this->product(); $url = '/imported-products/'.$p->id.'/sheet';

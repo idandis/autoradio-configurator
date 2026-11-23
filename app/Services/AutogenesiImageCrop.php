@@ -59,7 +59,7 @@ class AutogenesiImageCrop
                 $images[$index] = array_replace($images[$index], ['path' => $target, 'width' => $dw, 'height' => $dh,
                     'sha256' => hash('sha256', $bytes), 'original' => $image['original'] ?? $image, 'square_cropped' => $size === $height,
                     'manually_cropped' => true, 'crop' => ['x' => $x, 'y' => $y, 'size' => $size, 'width' => $size, 'height' => $height]]);
-                unset($images[$index]['shopify_file_reference'], $images[$index]['shopify_url'], $images[$index]['public_url']);
+                unset($images[$index]['shopify_file_reference'], $images[$index]['original_name'], $images[$index]['shopify_url'], $images[$index]['public_url']);
                 $current->update(['images' => $images]);
             });
         } catch (\Throwable $e) {

@@ -107,6 +107,55 @@ class ImportedProductsTest extends TestCase
         $this->assertSame(['AE-6', 'AE-7', 'AE-8'], array_column($rows, 'Variant SKU'));
     }
 
+    public function test_existing_product_export_replaces_only_its_variants_and_images(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $p = ConfiguratorProduct::create(['handle' => 'radio-existing', 'category' => 'screen', 'title' => 'Radio',
+            'image_url' => 'https://images.example.com/one.jpg',
+            'meta' => ['shopify_product_id' => '123', 'gallery_images' => ['https://images.example.com/two.jpg']]]);
+        $p->variants()->create(['title' => '4Core', 'sku' => 'ARC-1', 'shopify_variant_id' => '456', 'price' => 299]);
+        $p->variants()->create(['title' => '8Core', 'sku' => 'ARC-2', 'shopify_variant_id' => '789', 'price' => 499]);
+
+        $data = \PhpOffice\PhpSpreadsheet\IOFactory::load(app(\App\Services\ImportedProductsExport::class)->writeProduct($p))
+            ->getSheetByName('Products')->toArray();
+        $headers = array_shift($data);
+        $rows = array_map(fn ($row) => array_combine($headers, $row), $data);
+
+        $this->assertSame(['MERGE', 'MERGE'], array_column($rows, 'Command'));
+        $this->assertSame(['REPLACE', 'REPLACE'], array_column($rows, 'Variant Command'));
+        $this->assertSame(['REPLACE', null], array_column($rows, 'Image Command'));
+        $this->assertSame([null, null], array_column($rows, 'Variant ID'));
+        $this->assertSame(['ARC-1', 'ARC-2'], array_column($rows, 'Variant SKU'));
+        $this->assertSame(['https://images.example.com/one.jpg;https://images.example.com/two.jpg', null], array_column($rows, 'Image Src'));
+        $this->assertSame('123', (string) $rows[0]['ID']);
+    }
+
+    public function test_export_uses_selected_dashboard_filename_in_images_and_files(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $source = 'autogenesi/catalog/catalog-6003/hash.png';
+        \Illuminate\Support\Facades\Storage::disk('public')->put($source, 'photo bytes');
+        $p = ConfiguratorProduct::create(['handle' => 'radio-navara', 'category' => 'screen', 'title' => 'Radio Navara',
+            'image_url' => '/storage/'.$source,
+            'meta' => ['product_sheet_images' => [['catalog_url' => '/storage/'.$source, 'dashboard_selected' => true,
+                'shopify_file_reference' => 'Navara-A.png']]]]);
+        $p->variants()->create(['title' => '4Core 2GB 32GB', 'sku' => 'AE-1', 'price' => 300]);
+
+        $book = \PhpOffice\PhpSpreadsheet\IOFactory::load(app(\App\Services\ImportedProductsExport::class)->writeProduct($p));
+        $products = $book->getSheetByName('Products')->toArray();
+        $row = array_combine($products[0], $products[1]);
+        $files = $book->getSheetByName('Files')->toArray();
+        $file = array_combine($files[0], $files[1]);
+        $url = config('autogenesi.media_base_url').'/autogenesi/catalog/catalog-6003/Navara-A.png';
+
+        $this->assertSame($url, $row['Image Src']);
+        $this->assertSame('["Navara-A.png"]', $row[\App\Services\AutogenesiTemplateExport::DASHBOARD]);
+        $this->assertSame('REPLACE', $row['Image Command']);
+        $this->assertSame(['File Name' => 'Navara-A.png', 'Command' => 'REPLACE', 'Link' => $url], $file);
+        $this->assertSame('photo bytes', \Illuminate\Support\Facades\Storage::disk('public')->get('autogenesi/catalog/catalog-6003/Navara-A.png'));
+    }
+
     public function test_excel_compacts_only_block_whitespace_when_description_exceeds_cell_limit(): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');
@@ -389,10 +438,10 @@ class ImportedProductsTest extends TestCase
         $this->assertNull($rows[1]['Body HTML']);
         $this->assertSame(['299.00', '399.00'], array_column($rows, 'Variant Price'));
         $this->assertSame('Stonic', $rows[0][\App\Services\AutogenesiTemplateExport::MODEL]);
-        $this->assertSame('dashboard.png', $rows[0][\App\Services\AutogenesiTemplateExport::DASHBOARD]);
-        $this->assertSame('https://www.autoradioitaliano.it/storage/autogenesi/catalog/123/dashboard.png', $rows[1]['Image Src']);
+        $this->assertSame('["dashboard.png"]', $rows[0][\App\Services\AutogenesiTemplateExport::DASHBOARD]);
+        $this->assertNull($rows[1]['Image Src']);
         $this->assertNull($rows[1][\App\Services\AutogenesiTemplateExport::DASHBOARD]);
-        $this->assertSame('https://www.autoradioitaliano.it/storage/autogenesi/catalog/123/main.png', $rows[0]['Image Src']);
+        $this->assertSame('https://www.autoradioitaliano.it/storage/autogenesi/catalog/123/main.png;https://www.autoradioitaliano.it/storage/autogenesi/catalog/123/dashboard.png', $rows[0]['Image Src']);
         $this->assertNotContains(\App\Services\AutogenesiTemplateExport::SOURCE, $headers);
         $this->assertSame(['Active', 'Active'], array_column($rows, 'Status'));
         $this->assertSame('ARC', $rows[0]['Vendor']);

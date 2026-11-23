@@ -78,7 +78,7 @@ class AutogenesiAliExpressApi
         if (!in_array($sort, ['price', 'sales', 'best_match'], true)) throw new RuntimeException('Ordinamento API non valido.');
         app(AutogenesiAliExpressAuth::class)->accessToken($user);
         $query = preg_replace('/\s+/u', ' ', trim($query));
-        $key = 'autogenesi.api-search.v6.'.hash('sha256', config('services.aliexpress.app_key').':'.$user.':'.$query.':'.$sort);
+        $key = 'autogenesi.api-search.v9.'.hash('sha256', config('services.aliexpress.app_key').':'.$user.':'.$query.':'.$sort);
         if ($cached = Cache::get($key)) {
             return $cached + ['cached' => true];
         }
@@ -86,18 +86,25 @@ class AutogenesiAliExpressApi
         for ($page = 1; $page <= 3; $page++) {
             try {
                 $data = $this->call($user, 'aliexpress.ds.text.search', [
-                    'keyWord' => $query, 'local' => 'es_ES', 'currency' => 'EUR', 'countryCode' => 'ES', 'pageSize' => '20', 'pageIndex' => (string) $page,
+                    'keyWord' => $query, 'local' => 'es_ES', 'currency' => 'EUR', 'countryCode' => 'ES',
+                    'pageSize' => '20', 'pageIndex' => (string) $page,
+                    ...($sort === 'price' ? ['sortBy' => 'min_price,asc'] : ($sort === 'sales' ? ['sortBy' => 'orders,desc'] : [])),
                 ]);
             } catch (RuntimeException $e) {
                 if ($page === 1 || preg_match('/autorizzazione|token|session/i', $e->getMessage())) throw $e;
                 break;
             }
-            $items = data_get($data, 'data.products.selection_search_product', []);
+            $items = data_get($data, 'data.products', []);
+            if (is_array($items) && isset($items['selection_search_product'])) $items = $items['selection_search_product'];
             if (! is_array($items)) { throw new RuntimeException('Risposta ricerca AliExpress non valida.'); }
             if (isset($items['itemId'])) { $items = [$items]; }
+            if ($items && collect($items)->every(fn ($item) => ($item['type'] ?? null) === 'recommend')) {
+                throw new RuntimeException('AliExpress ha restituito solo prodotti consigliati, senza risultati della ricerca. Riprova più tardi.');
+            }
             $pages++;
             $scanned += count($items);
             foreach ($items as $item) {
+                if (($item['type'] ?? null) === 'recommend') continue;
                 $id = (string) ($item['itemId'] ?? '');
                 if (! ctype_digit($id) || isset($seen[$id])) { continue; }
                 $seen[$id] = true;

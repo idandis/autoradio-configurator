@@ -99,7 +99,7 @@ class AutogenesiImageEditor
                 $images[$index] = array_replace($images[$index], ['path' => $target, 'width' => 1024, 'height' => 1024,
                     'sha256' => hash('sha256', $bytes), 'original' => $original, 'ai_edited' => true, 'image_reframed' => $mode === 'white',
                     'ai_prompt' => $prompt, 'ai_edit_mode' => $mode, 'ai_model' => config('services.openai.image_model'), 'ai_edited_at' => now()->toIso8601String()]);
-                unset($images[$index]['shopify_file_reference'], $images[$index]['shopify_url'], $images[$index]['public_url']);
+                unset($images[$index]['shopify_file_reference'], $images[$index]['original_name'], $images[$index]['shopify_url'], $images[$index]['public_url']);
                 $current->update(['images' => $images]);
             });
         } catch (\Throwable $e) {

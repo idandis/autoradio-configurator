@@ -37,7 +37,7 @@ class AutogenesiTemplateExport
 
     public function columns(): array
     {
-        return [...json_decode(file_get_contents(resource_path('autogenesi/export-columns.json')), true, flags: JSON_THROW_ON_ERROR), 'Status', 'Variant Inventory Tracker', 'Variant Inventory Policy'];
+        return [...json_decode(file_get_contents(resource_path('autogenesi/export-columns.json')), true, flags: JSON_THROW_ON_ERROR), 'Status', 'Variant Inventory Tracker', 'Variant Inventory Policy', 'Command', 'Variant Command', 'Image Command'];
     }
 
     public function uniqueVariantLabels(array $labels): array
@@ -62,18 +62,29 @@ class AutogenesiTemplateExport
 
     public function rows(AutogenesiProduct $p): array
     {
+        return $this->rowsAndFiles($p)['rows'];
+    }
+
+    public function rowsAndFiles(AutogenesiProduct $p): array
+    {
         $images = $this->images($p);
+        $dashboard = $this->dashboardExport($p, $images);
         $fields = app(AutogenesiVehicleTransform::class)->fromFields($p->brand, $p->model);
         $base = array_replace(array_fill_keys($this->columns(), ''), [
             'Title' => $p->title, 'Handle' => $p->handle, 'ID' => $p->metadata['shopify_product_id'] ?? '',
             'Type' => 'Radio AM/FM', 'Body HTML' => $p->body_html, self::BRAND => $fields['brand'],
             self::DIN => $this->din($p), self::MODEL => $fields['model'], self::YEAR => $p->year_from.'-'.$p->year_to,
-            self::DASHBOARD => $this->dashboard($p), 'Status' => 'Active',
-            'Vendor' => 'ARC', 'Category' => self::RADIO_CATEGORY, ...self::CHANNELS,
+            self::DASHBOARD => $dashboard['value'], 'Status' => 'Active',
+            'Vendor' => 'ARC', 'Category' => self::RADIO_CATEGORY, 'Command' => 'MERGE', ...self::CHANNELS,
         ]);
         $rows = [];
         $labels = $this->uniqueVariantLabels(array_column($p->variants, 'label'));
-        for ($i = 0; $i < max(count($p->variants), count($images), 1); $i++) {
+        $imageUrls = [];
+        foreach ($images as $image) {
+            $imageUrls[] = $dashboard['image_urls'][$image['sha256'] ?? ''] ?? $this->publicUrl($image);
+        }
+        $imageUrls = array_values(array_filter($imageUrls));
+        for ($i = 0; $i < max(count($p->variants), 1); $i++) {
             $row = $base;
             if ($i > 0) {
                 $row['Body HTML'] = '';
@@ -84,9 +95,10 @@ class AutogenesiTemplateExport
                 }
             }
             if ($variant = $p->variants[$i] ?? null) {
+                $row['Variant Command'] = 'REPLACE';
                 $row['Option1 Name'] = 'Variantes';
                 $row['Option1 Value'] = $labels[$i];
-                $row['Variant ID'] = $variant['shopify_variant_id'] ?? '';
+                $row['Variant ID'] = '';
                 $row['Variant SKU'] = $variant['sku'];
                 $row['Variant Price'] = $variant['selling_price'] ?? '';
                 $row['Variant Inventory Tracker'] = '';
@@ -95,13 +107,14 @@ class AutogenesiTemplateExport
                     $row['Price / '.$label] = $variant['regional_prices'][$key] ?? '';
                 }
             }
-            if ($image = $images[$i] ?? null) {
-                $row['Image Src'] = $this->publicUrl($image);
+            if ($i === 0) $row['Image Src'] = implode(';', $imageUrls);
+            if ($i === 0) {
+                if ($images && count($imageUrls) === count($images)) $row['Image Command'] = 'REPLACE';
             }
             $rows[] = $row;
         }
 
-        return $rows;
+        return ['rows' => $rows, 'files' => $dashboard['files']];
     }
 
     public function analysis(AutogenesiProduct $p): array
@@ -111,10 +124,10 @@ class AutogenesiTemplateExport
         $map = [
             'Title' => ['Bozza', 'Titolo corrente, comprese le modifiche manuali.'],
             'Image Src' => ['Foto', 'URL pubblico della foto corrente; mai URL fornitore di una foto modificata o localhost.'],
-            'Option1 Value' => ['Varianti', 'Nome attuale di ciascuna variante; le righe aggiuntive di sole immagini restano senza variante.'],
+            'Option1 Value' => ['Varianti', 'Nome attuale di ciascuna variante; ogni riga corrisponde a una variante.'],
             'Handle' => ['Bozza', 'Handle univoco già memorizzato.'],
             'ID' => ['Assegnato da Shopify', 'Vuoto per un nuovo prodotto: non usare ID locale o ID AliExpress.'],
-            'Variant ID' => ['Assegnato da Shopify', 'Vuoto per nuove varianti; non copiare gli ID del prodotto di esempio.'],
+            'Variant ID' => ['Assegnato da Shopify', 'Vuoto: Matrixify ricrea le varianti; sincronizzare i nuovi ID Shopify dopo l’importazione.'],
             'Type' => ['Classificazione', 'Radio AM/FM, come il modello allegato.'],
             'Variant Price' => ['Varianti', 'Prezzo di vendita attuale salvato; non il costo fornitore né una vecchia stima.'],
             'Variant SKU' => ['Varianti', 'SKU interno stabile; non rinumerare dopo eliminazioni.'],
@@ -185,12 +198,20 @@ class AutogenesiTemplateExport
         $rows = [];
         $analysis = [];
         $notes = [];
+        $fileLinks = [];
         foreach ($drafts as $p) {
             if (mb_strlen($p->body_html) > 32767) {
                 throw new \RuntimeException('Descrizione troppo lunga per Excel: '.$p->title);
             }
             $offset = count($rows);
-            array_push($rows, ...$this->rows($p));
+            $export = $this->rowsAndFiles($p);
+            array_push($rows, ...$export['rows']);
+            foreach ($export['files'] as $name => $url) {
+                if (isset($fileLinks[$name]) && $fileLinks[$name] !== $url && ! preg_match('/^[a-f0-9]{64}\.(?:jpg|jpeg|png|webp)$/i', $name)) {
+                    throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify: '.$name.'. Rinomina una delle foto.');
+                }
+                $fileLinks[$name] ??= $url;
+            }
             foreach ($this->analysis($p) as $item) {
                 $item['Origine / regola'] = preg_replace_callback('/Products!([A-Z]+)(\d+)/', fn ($m) => 'Products!'.$m[1].((int) $m[2] + $offset), $item['Origine / regola']);
                 $analysis[] = ['Prodotto' => $p->title] + $item;
@@ -198,9 +219,9 @@ class AutogenesiTemplateExport
             foreach ($this->images($p) as $index => $image) {
                 $url = $this->publicUrl($image);
                 if (! $url) {
-                    $notes['B'.($offset + $index + 2)] = 'URL pubblico mancante per '.basename($image['path']).'. Caricare la foto su un indirizzo pubblico prima dell’importazione.';
+                    $notes['B'.($offset + 2)] = 'URL pubblico mancante per '.basename($image['path']).'. Caricare la foto su un indirizzo pubblico prima dell’importazione.';
                 } elseif ($url === ($image['aruba_url'] ?? null)) {
-                    $notes['B'.($offset + $index + 2)] = 'URL predisposto per Aruba: caricare prima storage/app/public/autogenesi/catalog/ con FileZilla e verificare l’accesso pubblico.';
+                    $notes['B'.($offset + 2)] = 'URL predisposto per Aruba: caricare prima storage/app/public/autogenesi/catalog/ con FileZilla e verificare l’accesso pubblico.';
                 }
             }
             if (! $this->dashboard($p)) {
@@ -210,23 +231,32 @@ class AutogenesiTemplateExport
         if (! $rows) {
             throw new \RuntimeException('Nessuna bozza da esportare.');
         }
-        $this->writeRows($rows, $analysis, $path, $notes);
+        $this->writeRows($rows, $analysis, $path, $notes, $fileLinks);
     }
 
-    public function writeRows(array $rows, array $analysis, string $path, array $notes = []): void
+    public function writeRows(array $rows, array $analysis, string $path, array $notes = [], array $fileLinks = []): void
     {
         if (! $rows) throw new \RuntimeException('Nessun prodotto da esportare.');
         $book = new Spreadsheet;
         $products = $book->getActiveSheet()->setTitle('Products');
         $this->fill($products, $rows);
         $files = [];
-        $images = collect($rows)->pluck('Image Src')->filter()->keyBy(fn ($url) => rawurldecode(basename(parse_url($url, PHP_URL_PATH))))->all();
+        $images = [];
         foreach ($rows as $row) {
-            foreach (preg_split('/\s*[,;\n]\s*/', $row[self::DASHBOARD] ?? '') as $reference) {
-                if ($reference && isset($images[$reference])) {
-                    $files[$reference] = ['File Name' => $reference, 'Command' => 'MERGE', 'Link' => $images[$reference]];
+            foreach (preg_split('/\s*;\s*/', (string) ($row['Image Src'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) as $url) {
+                $name = rawurldecode(basename(parse_url($url, PHP_URL_PATH) ?? ''));
+                if ($name !== '') $images[$name] = $url;
+            }
+        }
+        foreach ($rows as $row) {
+            foreach ($this->dashboardReferences($row[self::DASHBOARD] ?? '') as $reference) {
+                if ($reference && ! str_starts_with($reference, 'gid://shopify/') && isset($images[$reference])) {
+                    $this->addFile($files, $reference, $images[$reference]);
                 }
             }
+        }
+        foreach ($fileLinks as $name => $url) {
+            if ($name && $url) $this->addFile($files, $name, $url);
         }
         if ($files) {
             $sheet = new Worksheet($book, 'Files');
@@ -265,6 +295,7 @@ class AutogenesiTemplateExport
             $file = app(AutogenesiArubaImages::class)->descriptor($p, $image);
             if ($file) {
                 $image['aruba_url'] = $file['url'];
+                $image['aruba_relative'] = $file['relative'];
             }
 
             return $image;
@@ -273,7 +304,7 @@ class AutogenesiTemplateExport
 
     private function publicUrl(array $image): string
     {
-        $candidates = [$image['shopify_url'] ?? '', $image['public_url'] ?? '', $image['aruba_url'] ?? ''];
+        $candidates = [$image['aruba_url'] ?? '', $image['shopify_url'] ?? '', $image['public_url'] ?? ''];
         if (! empty($image['configurator_path']) && ($image['configurator_sha256'] ?? null) === $image['sha256']) {
             $candidates[] = Storage::disk('public')->url($image['configurator_path']);
         }
@@ -322,17 +353,76 @@ class AutogenesiTemplateExport
 
     private function dashboard(AutogenesiProduct $p): string
     {
+        return $this->dashboardExport($p, $this->images($p))['value'];
+    }
+
+    private function dashboardExport(AutogenesiProduct $p, array $images): array
+    {
         $references = [];
-        $exports = collect($this->images($p))->keyBy('sha256');
-        foreach (AutogenesiImageLayout::dashboards($p) as $image) {
-            $reference = $image['shopify_file_reference'] ?? '';
-            if (!$reference) {
-                $exportImage = $exports->get($image['sha256']);
-                $url = $exportImage ? $this->publicUrl($exportImage) : '';
-                if ($url) $reference = rawurldecode(basename(parse_url($url, PHP_URL_PATH)));
+        $fileLinks = [];
+        $imageUrls = [];
+        $byHash = collect($images)->keyBy('sha256');
+        $mediaBase = rtrim((string) config('autogenesi.media_base_url'), '/');
+
+        foreach (AutogenesiImageLayout::dashboards($p) as $selected) {
+            $hash = $selected['sha256'] ?? '';
+            $image = $byHash->get($hash);
+            if (! $image) continue;
+            $url = $this->publicUrl($image);
+            $reference = trim((string) ($selected['shopify_file_reference'] ?? ''));
+            if ($reference === '') $reference = trim((string) ($selected['original_name'] ?? ''));
+            if (str_starts_with($reference, 'gid://shopify/')) {
+                $references[] = $reference;
+                continue;
             }
-            if ($reference) $references[] = $reference;
+            if ($reference === '' && $url) $reference = rawurldecode(basename(parse_url($url, PHP_URL_PATH) ?? ''));
+            $extension = strtolower(pathinfo($image['aruba_relative'] ?? parse_url($url, PHP_URL_PATH) ?? '', PATHINFO_EXTENSION));
+            if (! in_array($extension, ['jpg', 'jpeg', 'png', 'webp'], true)) continue;
+            $stem = app(AutogenesiImageFilename::class)->stem($reference);
+            if ($stem === '') $stem = app(AutogenesiImageFilename::class)->stem(basename(parse_url($url, PHP_URL_PATH) ?? ''));
+            if ($stem === '') continue;
+            $name = $stem.'.'.$extension;
+
+            if (! empty($image['aruba_relative'])) {
+                $sourceRelative = $image['aruba_relative'];
+                $targetRelative = dirname($sourceRelative).'/'.$name;
+                $public = Storage::disk('public');
+                if ($targetRelative !== $sourceRelative) {
+                    if ($public->exists($targetRelative) && hash_file('sha256', $public->path($targetRelative)) !== $image['sha256']) {
+                        throw new \RuntimeException('Esiste già una foto diversa con il nome Shopify '.$name.'. Rinomina la foto selezionata.');
+                    }
+                    if (! $public->exists($targetRelative) && ! $public->copy($sourceRelative, $targetRelative)) {
+                        throw new \RuntimeException('Impossibile preparare la foto Shopify '.$name.'.');
+                    }
+                }
+                if ($mediaBase !== '') $url = $mediaBase.'/'.$targetRelative;
+            }
+            if ($url === '') continue;
+            if (isset($fileLinks[$name]) && $fileLinks[$name] !== $url) {
+                throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify: '.$name.'. Rinomina una delle foto.');
+            }
+            $references[] = $name;
+            $fileLinks[$name] = $url;
+            $imageUrls[$hash] = $url;
         }
-        return implode(', ', array_unique($references));
+
+        return ['value' => $references ? (json_encode(array_values(array_unique($references)), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '') : '',
+            'files' => $fileLinks, 'image_urls' => $imageUrls];
+    }
+
+    private function dashboardReferences(string $value): array
+    {
+        $decoded = json_decode($value, true);
+        if (is_array($decoded)) return array_values(array_filter(array_map('strval', $decoded)));
+        return array_values(array_filter(array_map('trim', preg_split('/\s*[,;\n]\s*/', $value) ?: [])));
+    }
+
+    private function addFile(array &$files, string $name, string $url): void
+    {
+        $name = basename(str_replace('\\', '/', $name));
+        if (isset($files[$name]) && $files[$name]['Link'] !== $url && ! preg_match('/^[a-f0-9]{64}\.(?:jpg|jpeg|png|webp)$/i', $name)) {
+            throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify: '.$name.'. Rinomina una delle foto.');
+        }
+        $files[$name] ??= ['File Name' => $name, 'Command' => 'REPLACE', 'Link' => $url];
     }
 }

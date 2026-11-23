@@ -71,14 +71,13 @@ Route::get('/storage/autogenesi/catalog/{source}/{filename}', function (Request 
     abort_unless($root && $path && str_starts_with($path, $root.DIRECTORY_SEPARATOR) && is_file($path), 404);
     $info = @getimagesize($path);
     $mime = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'webp' => 'image/webp'][pathinfo($filename, PATHINFO_EXTENSION)] ?? null;
-    abort_unless($mime && ($info['mime'] ?? '') === $mime && filesize($path) <= 16 * 1024 * 1024
-        && hash_equals(pathinfo($filename, PATHINFO_FILENAME), hash_file('sha256', $path)), 404);
+    abort_unless($mime && ($info['mime'] ?? '') === $mime && filesize($path) <= 16 * 1024 * 1024, 404);
     $response = response()->file($path, ['Content-Type' => $mime, 'X-Content-Type-Options' => 'nosniff']);
-    $response->setPublic()->setMaxAge(86400)->setEtag(pathinfo($filename, PATHINFO_FILENAME));
+    $response->setPublic()->setMaxAge(86400)->setEtag(hash_file('sha256', $path));
     $response->isNotModified($request);
 
     return $response;
-})->where(['source' => '(?:[0-9]+|catalog-[0-9]+)', 'filename' => '[a-f0-9]{64}\\.(?:png|jpg|webp)'])->name('autogenesi.public-image');
+})->where(['source' => '(?:[0-9]+|catalog-[0-9]+)', 'filename' => '[\pL\pN._-]+\\.(?:png|jpg|webp)'])->name('autogenesi.public-image');
 
 Route::match(['get', 'post'], '/checkout/italiano/{path?}', function (Request $request, ?string $path = null) {
     $path = strtr($path ?? '', ['preventivo/' => 'quote/', '/conferma' => '/confirmation', '/pagamento' => '/payment']);
@@ -210,6 +209,7 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::get('/imported-products', ImportedProductsController::class)->name('imported-products.index');
     Route::post('/imported-products/new-from-aliexpress', [ImportedProductsController::class, 'createFromAliExpress'])->middleware('throttle:autogenesi')->name('imported-products.new-from-aliexpress');
     Route::get('/imported-products/{product}/variant-matcher', [ImportedProductsController::class, 'variantMatcher'])->name('imported-products.variant-matcher');
+    Route::post('/imported-products/{product}/find-with-autogenesi', [\App\Http\Controllers\CatalogVariantMatchController::class, 'findWithAutogenesi'])->middleware('throttle:3,1')->name('imported-products.find-with-autogenesi');
     Route::get('/autogenesi', [AutogenesiController::class, 'index'])->name('autogenesi.index');
     Route::post('/autogenesi/sync-shopify-ids', [AutogenesiController::class, 'syncShopifyIds'])->name('autogenesi.sync-shopify-ids');
     Route::get('/autogenesi/aliexpress/callback', [\App\Http\Controllers\AutogenesiAliExpressController::class, 'callback'])->name('autogenesi.aliexpress.callback');

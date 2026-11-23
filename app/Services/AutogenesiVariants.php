@@ -36,6 +36,11 @@ class AutogenesiVariants
                         $v['label'] .= ' '.str_replace(',', '.', $size[1])."''";
                     }
                 }
+                $code = app(RadioVariantConfigurations::class)->code($source);
+                if (str_starts_with((string) $code, 'SH')) {
+                    $normalized = app(CatalogPriceUpdater::class)->recreatedVariantName($source, RadioVariantConfigurations::SINOSMART_PROFILE);
+                    if ($normalized !== null) $v['label'] = $normalized;
+                }
             }
             $result[] = $v;
         }

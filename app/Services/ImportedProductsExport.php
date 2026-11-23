@@ -68,21 +68,48 @@ class ImportedProductsExport
         $template = app(AutogenesiTemplateExport::class);
         $rows = [];
         $analysis = [];
+        $fileLinks = [];
         foreach ($products as $p) {
             $html = $p->body_html ?? '';
             if (mb_strlen($html) > 32767) $html = preg_replace('~(</(?:p|li|ul|ol|div|h[1-6])>)\s+(?=<)~iu', '$1', trim($html));
             if (mb_strlen($html) > 32767) throw new \RuntimeException('Descrizione troppo lunga per Excel: '.$p->title);
-            $images = collect([$p->image_url, ...($p->meta['gallery_images'] ?? []), ...$p->variants->pluck('image_url')->all(), ...array_column($p->meta['original_dashboard_images'] ?? [], 'url')])->filter()->unique()->values()->all();
+            $sheetImageRecords = collect($p->meta['product_sheet_images'] ?? []);
             $references = [];
-            foreach ($p->meta['original_dashboard_images'] ?? [] as $dashboard) {
-                $ref = $dashboard['shopify_file_reference'] ?? '';
-                if (!$ref && isset($dashboard['url'])) {
-                    $url = $this->imageUrl($dashboard['url']);
-                    if ($url) $ref = rawurldecode(basename(parse_url($url, PHP_URL_PATH)));
+            $dashboards = $sheetImageRecords->filter(fn ($image) => ! empty($image['dashboard_selected']))
+                ->map(fn ($image) => ['url' => $image['catalog_url'] ?? $image['source_url'] ?? '',
+                    'shopify_file_reference' => $image['shopify_file_reference'] ?? '', 'original_name' => $image['original_name'] ?? '']);
+            if ($dashboards->isEmpty()) $dashboards = collect($p->meta['original_dashboard_images'] ?? []);
+            $dashboardUrls = [];
+            foreach ($dashboards as $dashboard) {
+                $sourceUrl = trim((string) ($dashboard['url'] ?? $dashboard['catalog_url'] ?? $dashboard['source_url'] ?? ''));
+                $ref = trim((string) ($dashboard['shopify_file_reference'] ?? ''));
+                if (! $ref) $ref = trim((string) ($dashboard['original_name'] ?? ''));
+                $isShopifyGid = str_starts_with($ref, 'gid://shopify/');
+                if (! $ref && $sourceUrl) $ref = rawurldecode(basename(parse_url($sourceUrl, PHP_URL_PATH)));
+                if (! $isShopifyGid && $ref) $ref = $this->dashboardFilename($ref, $sourceUrl);
+                $url = $isShopifyGid ? $sourceUrl : $this->namedDashboardUrl($sourceUrl, $ref);
+                if ($url && $ref && ! $isShopifyGid) {
+                    $fileUrl = $this->imageUrl($url);
+                    if ($fileUrl) {
+                        if (isset($fileLinks[$ref]) && $fileLinks[$ref] !== $fileUrl) {
+                            throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify '.$ref.'.');
+                        }
+                        $fileLinks[$ref] = $fileUrl;
+                    }
                 }
-                if ($ref) $references[] = $ref;
+                if ($ref && ($isShopifyGid || isset($fileLinks[$ref]))) $references[] = $ref;
+                if ($sourceUrl) $dashboardUrls[$sourceUrl] = $url;
             }
-            $reference = implode(', ', array_unique($references));
+            $sheetImages = $sheetImageRecords->pluck('catalog_url')->filter()->values();
+            $rawImages = $sheetImages->isNotEmpty()
+                ? $sheetImages->all()
+                : collect([$p->image_url, ...($p->meta['gallery_images'] ?? []), ...$p->variants->pluck('image_url')->all(), ...array_column($p->meta['original_dashboard_images'] ?? [], 'url')])->filter()->unique()->values()->all();
+            $images = array_values(array_unique(array_map(fn ($url) => $dashboardUrls[$url] ?? $url, $rawImages)));
+            $imageUrls = array_map(fn ($url) => $this->imageUrl($url), $images);
+            foreach ($images as $index => $url) {
+                if (! $imageUrls[$index]) $analysis[] = $this->note($p, 'Immagine', 'Da completare', 'URL pubblico non disponibile: '.$url);
+            }
+            $reference = $references ? (json_encode(array_values(array_unique($references)), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '') : '';
             $base = array_replace(array_fill_keys($template->columns(), ''), [
                 'Title' => $p->title, 'Handle' => $p->handle, 'ID' => $p->meta['shopify_product_id'] ?? '',
                 'Type' => ($p->meta['type'] ?? null) ?: match ($p->category) { 'screen' => 'Radio AM/FM', 'camera' => 'Cámara', 'speaker' => 'Altavoces', default => 'Accesorios' },
@@ -92,23 +119,24 @@ class ImportedProductsExport
                 AutogenesiTemplateExport::DIN => $p->meta['din'] ?? '', AutogenesiTemplateExport::DASHBOARD => $reference,
                 'Metafield: custom.altavoces [single_line_text_field]' => implode(' | ', (array) ($p->meta['speaker_sizes'] ?? [])),
                 'Metafield: shopify.vehicle-coaxial-speaker-nominal-size [list.metaobject_reference]' => $p->meta['speaker_nominal_size'] ?? '',
-                'Vendor' => 'ARC',
+                'Vendor' => 'ARC', 'Command' => 'MERGE',
                 'Category' => $p->category === 'screen' && ($p->meta['type'] ?? null) !== 'DASHCAM' ? AutogenesiTemplateExport::RADIO_CATEGORY : '',
                 ...AutogenesiTemplateExport::CHANNELS,
             ]);
             $variants = $p->variants->sortBy(fn ($v) => app(CatalogPriceUpdater::class)->variantOrder($v))->values();
             $labels = $template->uniqueVariantLabels($variants->map(fn ($v) => $v->option_value ?: $v->title)->all());
             $offset = count($rows);
-            for ($i = 0; $i < max($variants->count(), count($images), 1); $i++) {
+            for ($i = 0; $i < max($variants->count(), 1); $i++) {
                 $row = $base;
                 if ($i > 0) {
                     $row['Body HTML'] = '';
                     foreach ($row as $key => $value) if (str_starts_with($key, 'Metafield:')) $row[$key] = '';
                 }
                 if ($v = $variants[$i] ?? null) {
+                    $row['Variant Command'] = 'REPLACE';
                     $row['Option1 Name'] = 'Variantes';
                     $row['Option1 Value'] = $labels[$i];
-                    $row['Variant ID'] = $v->shopify_variant_id ?? '';
+                    $row['Variant ID'] = '';
                     $row['Variant SKU'] = $v->sku ?? '';
                     $row['Variant Price'] = $v->price ?? '';
                     $row['Variant Inventory Tracker'] = '';
@@ -120,8 +148,10 @@ class ImportedProductsExport
                     $row['Variant Inventory Tracker'] = '';
                     $row['Variant Inventory Policy'] = 'continue';
                 }
-                $row['Image Src'] = isset($images[$i]) ? $this->imageUrl($images[$i]) : '';
-                if (isset($images[$i]) && ! $row['Image Src']) $analysis[] = $this->note($p, 'Immagine', 'Da completare', 'URL pubblico non disponibile: '.$images[$i]);
+                $row['Image Src'] = $i === 0 ? implode(';', array_values(array_filter($imageUrls))) : '';
+                if ($i === 0) {
+                    if ($imageUrls && collect($imageUrls)->every(fn ($url) => $url !== '')) $row['Image Command'] = 'REPLACE';
+                }
                 $rows[] = $row;
             }
             $analysis[] = $this->note($p, 'Data importazione', 'Esportato', $date.' · Europe/Rome · Products!A'.($offset + 2));
@@ -131,7 +161,7 @@ class ImportedProductsExport
         $disk = Storage::disk('local');
         $disk->makeDirectory('imported-products/exports');
         $path = $disk->path('imported-products/exports/'.$filename);
-        $template->writeRows($rows, $analysis, $path);
+        $template->writeRows($rows, $analysis, $path, [], $fileLinks);
         return $path;
     }
 
@@ -145,11 +175,53 @@ class ImportedProductsExport
         $parts = parse_url($value);
         $host = strtolower($parts['host'] ?? '');
         $path = $parts['path'] ?? '';
+        $mediaHost = strtolower(parse_url((string) config('autogenesi.media_base_url'), PHP_URL_HOST) ?? '');
+        $appHost = strtolower(parse_url((string) config('app.url'), PHP_URL_HOST) ?? '');
         if (str_starts_with($path, '/storage/') && (! $host || in_array($host, ['localhost', '127.0.0.1'], true))) {
             return rtrim(config('autogenesi.media_base_url'), '/').substr($path, strlen('/storage'));
         }
+        if (str_starts_with($path, '/storage/') && $host && in_array($host, array_filter([$mediaHost, $appHost]), true)) return $value;
         if (! filter_var($value, FILTER_VALIDATE_URL) || ($parts['scheme'] ?? '') !== 'https' || ! $host || filter_var($host, FILTER_VALIDATE_IP)
             || preg_match('/(?:^|\.)(?:localhost|local|internal)$/', $host) || isset($parts['user']) || isset($parts['pass'])) return '';
         return $value;
+    }
+
+    private function dashboardFilename(string $reference, string $url): string
+    {
+        $name = trim(basename(str_replace('\\', '/', $reference)));
+        $extension = pathinfo(parse_url($url, PHP_URL_PATH) ?? '', PATHINFO_EXTENSION);
+        return $extension !== '' ? pathinfo($name, PATHINFO_FILENAME).'.'.$extension : $name;
+    }
+
+    private function namedDashboardUrl(string $url, string $filename): string
+    {
+        if ($filename === '') return $url;
+        $parts = parse_url($url);
+        $path = $parts['path'] ?? '';
+        if (! str_starts_with($path, '/storage/')) return $url;
+        $host = strtolower($parts['host'] ?? '');
+        $mediaHost = strtolower(parse_url((string) config('autogenesi.media_base_url'), PHP_URL_HOST) ?? '');
+        $appHost = strtolower(parse_url((string) config('app.url'), PHP_URL_HOST) ?? '');
+        if ($host && ! in_array($host, array_filter([$mediaHost, $appHost, 'localhost', '127.0.0.1']), true)) return $url;
+
+        $relative = rawurldecode(substr($path, strlen('/storage/')));
+        if (str_contains($relative, '..') || str_contains($relative, '\\')) return $url;
+        $source = Storage::disk('public')->path($relative);
+        $targetRelative = dirname($relative).'/'.$filename;
+        $target = Storage::disk('public')->path($targetRelative);
+        if (is_file($source) && realpath($source) !== realpath($target)) {
+            if (is_file($target) && hash_file('sha256', $source) !== hash_file('sha256', $target)) {
+                throw new \RuntimeException('Esiste già una foto diversa con il nome Shopify '.$filename.'.');
+            }
+            if (! is_file($target) && ! Storage::disk('public')->copy($relative, $targetRelative)) {
+                throw new \RuntimeException('Impossibile preparare la foto Shopify '.$filename.'.');
+            }
+        } elseif (! is_file($source) && ! is_file($target)) {
+            return $url;
+        }
+        $parts['path'] = dirname($path).'/'.rawurlencode($filename);
+        if (empty($parts['scheme'])) return $parts['path'];
+        $host = $parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
+        return $parts['scheme'].'://'.$host.$parts['path'].(isset($parts['query']) ? '?'.$parts['query'] : '');
     }
 }

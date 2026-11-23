@@ -12,12 +12,15 @@ class CatalogProductSheet extends AutogenesiProduct
     {
         $p->loadMissing('variants');
         $meta = $p->meta ?? [];
-        $images = $meta['product_sheet_images'] ?? collect([$p->image_url, ...($meta['gallery_images'] ?? []), ...$p->variants->pluck('image_url')->all(), ...array_column($meta['original_dashboard_images'] ?? [], 'url')])->filter()->unique()->values()->map(function ($url) use ($p, $meta) {
+        $images = collect($meta['product_sheet_images'] ?? collect([$p->image_url, ...($meta['gallery_images'] ?? []), ...$p->variants->pluck('image_url')->all(), ...array_column($meta['original_dashboard_images'] ?? [], 'url')])->filter()->unique()->values()->map(function ($url) use ($p, $meta) {
             $id = hash('sha256', $url);
             $dashboard = collect($meta['original_dashboard_images'] ?? [])->firstWhere('url', $url);
             return ['path' => 'catalog-editor/'.$p->id.'/'.$id.'.png', 'sha256' => $id, 'source_url' => $url, 'catalog_url' => $url,
                 'role' => $dashboard ? 'cruscotto_originale' : 'prodotto', 'dashboard_selected' => (bool) $dashboard,
                 'shopify_file_reference' => $dashboard['shopify_file_reference'] ?? '', 'width' => 0, 'height' => 0];
+        })->all())->map(function ($image) {
+            if (empty($image['original_name'])) $image['original_name'] = basename(parse_url($image['catalog_url'] ?? $image['source_url'] ?? '', PHP_URL_PATH) ?: '');
+            return $image;
         })->all();
         $s = new self;
         $s->forceFill(['id' => $p->id, 'source_id' => 'catalog-'.$p->id, 'source_url' => $meta['source_url'] ?? $meta['autogenesi']['source_url'] ?? '',
@@ -50,9 +53,15 @@ class CatalogProductSheet extends AutogenesiProduct
             if (isset($attributes['metadata'])) foreach (['vehicle_compatibilities', 'additional_source_urls', 'description_source', 'description_generation', 'description_notes', 'previous_copy'] as $key) {
                 if (array_key_exists($key, $attributes['metadata'])) $meta[$key] = $attributes['metadata'][$key];
             }
+            if (array_key_exists('source_url', $attributes) && $attributes['source_url'] !== ($meta['source_url'] ?? $meta['autogenesi']['source_url'] ?? '')) {
+                $meta['source_url'] = $attributes['source_url'];
+                if (isset($meta['autogenesi'])) $meta['autogenesi']['source_url'] = $attributes['source_url'];
+                $meta['supplier_replacement'] = ['source_id' => \App\Services\AutogenesiSource::id($attributes['source_url']), 'at' => now()->toIso8601String()];
+            }
             if (array_key_exists('images', $attributes)) {
                 $images = $attributes['images']; $gallery = []; $dashboards = []; $replaced = [];
                 $oldUrls = collect([$p->image_url, ...($meta['gallery_images'] ?? []), ...$p->variants()->pluck('image_url')->all()])->filter()->unique()->all();
+                $previousImages = collect($meta['product_sheet_images'] ?? [])->keyBy('sha256');
                 foreach ($images as &$image) {
                     if (empty($image['catalog_url'])) {
                         $disk = Storage::disk('local');
@@ -67,6 +76,8 @@ class CatalogProductSheet extends AutogenesiProduct
                         $image['catalog_url'] = '/storage/'.$target;
                     }
                     if (!empty($image['original']['catalog_url'])) $replaced[$image['original']['catalog_url']] = $image['catalog_url'];
+                    $previousUrl = $previousImages->get($image['sha256'])['catalog_url'] ?? null;
+                    if ($previousUrl && $previousUrl !== $image['catalog_url']) $replaced[$previousUrl] = $image['catalog_url'];
                     $gallery[] = $image['catalog_url'];
                     if ($image['dashboard_selected'] ?? false) $dashboards[] = ['url' => $image['catalog_url'], 'variant' => null, 'shopify_file_reference' => $image['shopify_file_reference'] ?? null];
                 }
