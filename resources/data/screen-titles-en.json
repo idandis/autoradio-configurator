@@ -12,8 +12,8 @@
         "translation": "10.25\" Multimedia Screen with CarPlay and Wireless Android Auto + Rear Camera for BMW 3 Series E90-E93 2005-2012 and 5 Series E60-E64 2005-2010 CIC"
     },
     "10-inch-android-os-car-radio-multimedia-player-for-volkswagen-touran-1-2003-2010-gps-navigation-audio-dsp-stereo-4g-bluetooth": {
-        "source": "Multimedia de 10 Pulgadas para Volkswagen Touran 2003-2010",
-        "translation": "10\" multimedia for Volkswagen Touran 2003-2010"
+        "source": "JUNSUN de 10 Pulgadas para Volkswagen Touran 2003-2010",
+        "translation": "10-inch JUNSUN for Volkswagen Touran 2003-2010"
     },
     "12-3-inch-screen-android-car-radio-for-ford-fiesta-2017-2021-stereo-multimedia-player-carplay-gps-navigation-wifi-head-unit": {
         "source": "Pantalla Android 10,8” /12,3” Premium para Ford Fiesta 2017-2021 con CarPlay, Android Auto y GPS Integrado",
@@ -960,8 +960,8 @@
         "translation": "Donation"
     },
     "estereo-gps-9-peugeot-407-cc-sw-2004-2011-carplay-2din": {
-        "source": "Estéreo GPS 9\" Peugeot 407 CC SW 2004-2011 CarPlay 2DIN",
-        "translation": "GPS Stereo 9\\\" Peugeot 407 CC SW 2004-2011 CarPlay 2DIN"
+        "source": "JUNSUN GPS 9\" Peugeot 407 CC SW 2004-2011 CarPlay 2DIN",
+        "translation": "JUNSUN GPS 9\" Peugeot 407 CC SW 2004-2011 CarPlay 2DIN"
     },
     "for-kia-sportage-2-2004-2010-car-radio-head-unit-multimedia-video-player-stereo-navigation-gps-android-auto-wifi-no-2din-dvd": {
         "source": "Autoradio 9\" Android 12 para Kia Sportage 2004-2010",
@@ -1850,5 +1850,9 @@
     "renault-sandero-2-logan-2-2012-2019-ae-1005013446296169": {
         "source": "L6 Pro 9\" QLED Doble DIN para Renault Logan 2012-2019",
         "translation": "L6 Pro 9\" QLED Double DIN for Renault Logan 2012-2019"
+    },
+    "volkswagen-polo-5-2008-2020-ae-1005011952965624": {
+        "source": "HIZPO 9\" Doble DIN Android para Volkswagen Polo 5 2008-2020",
+        "translation": "HIZPO 9\" Double DIN Android for Volkswagen Polo 5 2008-2020"
     }
 }

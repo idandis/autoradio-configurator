@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\ConfiguratorProduct;
 use App\Models\User;
 use App\Services\AutogenesiAliExpressApi;
+use App\Services\CatalogSupplierImageMatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -40,11 +41,19 @@ class CatalogVariantMatchTest extends TestCase
     public function test_autogenesi_finds_a_radio_links_it_and_opens_existing_product_sheet(): void
     {
         $p = $this->product();
-        $p->update(['title' => 'Radio Android para Ford Fiesta 2002-2008', 'brand' => 'FORD', 'model' => 'Fiesta Mk5-Mk6', 'year_from' => 2002, 'year_to' => 2008]);
+        $p->update(['title' => 'Radio Android para Ford Fiesta 2002-2008', 'brand' => 'FORD', 'model' => 'Fiesta Mk5-Mk6', 'year_from' => 2002, 'year_to' => 2008,
+            'image_url' => 'https://www.autoradioitaliano.it/storage/autogenesi/catalog/radio.webp',
+            'meta' => ['source_url' => 'https://es.aliexpress.com/item/123.html',
+                'additional_source_urls' => ['https://es.aliexpress.com/item/333.html'],
+                'supplier_link_history' => [['source_ids' => ['444'], 'replaced_by' => '555']]]]);
         $p->variants()->create(['title' => '4Core 2GB 32GB', 'price' => 100, 'meta' => []]);
         $api = \Mockery::mock(AutogenesiAliExpressApi::class);
         $api->shouldReceive('search')->once()->withArgs(fn ($user, $query, $sort) => $query === 'radio FORD Fiesta 2002' && $sort === 'best_match')
             ->andReturn(['products' => [
+                ['id' => '123', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
+                ['id' => '333', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
+                ['id' => '444', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
+                ['id' => '555', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
                 ['id' => '111', 'title' => 'Marco radio Ford Fiesta 2002-2008'],
                 ['id' => '222', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
             ]]);
@@ -57,10 +66,131 @@ class CatalogVariantMatchTest extends TestCase
             ]]],
         ]);
         $this->app->instance(AutogenesiAliExpressApi::class, $api);
+        $this->mock(CatalogSupplierImageMatch::class, fn ($m) => $m->shouldReceive('firstMatchingIndex')->once()
+            ->withArgs(fn ($urls, $candidates) => $urls === [$p->image_url] && array_column($candidates, 'id') === ['222'])->andReturn(0));
 
         $this->post(route('imported-products.find-with-autogenesi', $p))->assertRedirect(route('imported-products.sheet', $p));
         $this->assertSame('https://es.aliexpress.com/item/222.html', $p->fresh()->meta['source_url']);
         $this->assertSame('333', (string) $p->variants()->firstOrFail()->meta['source_sku_id']);
+    }
+
+    public function test_autogenesi_retries_with_final_year_when_first_year_has_no_compatible_radio(): void
+    {
+        $p = $this->product();
+        $p->update(['brand' => 'OPEL', 'model' => 'Corsa', 'year_from' => 2007, 'year_to' => 2013,
+            'image_url' => 'https://www.autoradioitaliano.it/storage/autogenesi/catalog/radio.webp']);
+        $p->variants()->create(['title' => '4Core 2GB 32GB', 'price' => 100, 'meta' => []]);
+        $raw = fn ($years) => [
+            'ae_item_base_info_dto' => ['subject' => "Radio Android Opel Corsa D {$years}"],
+            'ae_item_properties' => ['ae_item_property' => [['attr_name' => 'RAM', 'attr_value' => '2GB']]],
+            'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [[
+                'sku_id' => '333', 'sku_price' => '90.00', 'currency_code' => 'EUR',
+                'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => '4Core 2GB 32GB']]],
+            ]]],
+        ];
+        $api = \Mockery::mock(AutogenesiAliExpressApi::class);
+        $api->shouldReceive('search')->once()->withArgs(fn ($user, $query, $sort) => $query === 'radio OPEL Corsa 2007' && $sort === 'best_match')
+            ->andReturn(['products' => [['id' => '111', 'title' => 'Radio Android Opel Corsa D 2007-2010']]]);
+        $api->shouldReceive('search')->once()->withArgs(fn ($user, $query, $sort) => $query === 'radio OPEL Corsa 2013' && $sort === 'best_match')
+            ->andReturn(['products' => [['id' => '222', 'title' => 'Radio Android Opel Corsa D 2007-2013']]]);
+        $api->shouldReceive('product')->twice()->andReturn($raw('2007-2010'), $raw('2007-2013'));
+        $this->app->instance(AutogenesiAliExpressApi::class, $api);
+        $this->mock(CatalogSupplierImageMatch::class, fn ($m) => $m->shouldReceive('firstMatchingIndex')->once()
+            ->withArgs(fn ($url, $candidates) => array_column($candidates, 'id') === ['222'])->andReturn(0));
+
+        $this->post(route('imported-products.find-with-autogenesi', $p))->assertRedirect(route('imported-products.sheet', $p));
+        $this->assertSame('https://es.aliexpress.com/item/222.html', $p->fresh()->meta['source_url']);
+    }
+
+    public function test_autogenesi_accepts_a_radio_with_a_two_year_difference(): void
+    {
+        $p = $this->product();
+        $p->update(['title' => 'Radio Opel Corsa 2007-2013', 'title_it' => 'Autoradio Opel Corsa 2007-2013',
+            'brand' => 'OPEL', 'model' => 'Corsa', 'year_from' => 2007, 'year_to' => 2013,
+            'image_url' => 'https://www.autoradioitaliano.it/storage/autogenesi/catalog/radio.webp',
+            'meta' => ['source_url' => 'https://es.aliexpress.com/item/123.html',
+                'vehicle_compatibilities' => [['brand' => 'OPEL', 'model' => 'Corsa', 'year_from' => 2007, 'year_to' => 2013]]]]);
+        $api = \Mockery::mock(AutogenesiAliExpressApi::class);
+        $api->shouldReceive('search')->once()->andReturn(['products' => [
+            ['id' => '222', 'title' => 'Radio Android Opel Corsa D 2007-2011'],
+        ]]);
+        $api->shouldReceive('product')->once()->andReturn([
+            'ae_item_base_info_dto' => ['subject' => 'Radio Android Opel Corsa D 2007-2011'],
+            'ae_item_properties' => ['ae_item_property' => [['attr_name' => 'RAM', 'attr_value' => '2GB']]],
+            'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [[
+                'sku_id' => '333', 'sku_price' => '90.00', 'currency_code' => 'EUR',
+                'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => '4Core 2GB 32GB']]],
+            ]]],
+        ]);
+        $this->app->instance(AutogenesiAliExpressApi::class, $api);
+        $this->mock(CatalogSupplierImageMatch::class, fn ($m) => $m->shouldReceive('firstMatchingIndex')->once()->andReturn(0));
+
+        $this->post(route('imported-products.find-with-autogenesi', $p))
+            ->assertRedirect(route('imported-products.sheet', $p))
+            ->assertSessionHas('year_range_changed', ['year_from' => 2007, 'year_to' => 2011]);
+        $updated = $p->fresh();
+        $this->assertSame('https://es.aliexpress.com/item/222.html', $updated->meta['source_url']);
+        $this->assertSame(2007, $updated->year_from);
+        $this->assertSame(2011, $updated->year_to);
+        $this->assertSame('Radio Opel Corsa 2007-2011', $updated->title);
+        $this->assertSame('Autoradio Opel Corsa 2007-2011', $updated->title_it);
+        $this->assertSame(2011, $updated->meta['vehicle_compatibilities'][0]['year_to']);
+        $this->get(route('imported-products.sheet', $p))->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('yearRangeChanged', ['year_from' => 2007, 'year_to' => 2011])
+            ->where('products.0.vehicle_groups.0.year_to', 2011));
+    }
+
+    public function test_autogenesi_skips_an_eligible_radio_when_its_photo_does_not_match(): void
+    {
+        $p = $this->product();
+        $p->update(['brand' => 'FORD', 'model' => 'Fiesta', 'year_from' => 2002, 'year_to' => 2008,
+            'image_url' => 'https://www.autoradioitaliano.it/storage/autogenesi/catalog/radio.webp']);
+        $raw = ['ae_item_base_info_dto' => ['subject' => 'Radio Android Ford Fiesta 2002-2008'],
+            'ae_item_properties' => ['ae_item_property' => [['attr_name' => 'RAM', 'attr_value' => '2GB']]],
+            'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [[
+                'sku_id' => '333', 'sku_price' => '90.00', 'currency_code' => 'EUR',
+                'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => '4Core 2GB 32GB']]],
+            ]]]];
+        $api = \Mockery::mock(AutogenesiAliExpressApi::class);
+        $api->shouldReceive('search')->once()->andReturn(['products' => [
+            ['id' => '111', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
+            ['id' => '222', 'title' => 'Radio Android Ford Fiesta 2002-2008'],
+        ]]);
+        $api->shouldReceive('product')->twice()->andReturn($raw);
+        $this->app->instance(AutogenesiAliExpressApi::class, $api);
+        $this->mock(CatalogSupplierImageMatch::class, fn ($m) => $m->shouldReceive('firstMatchingIndex')->once()
+            ->withArgs(fn ($url, $candidates) => array_column($candidates, 'id') === ['111', '222'])->andReturn(1));
+
+        $this->post(route('imported-products.find-with-autogenesi', $p))->assertRedirect(route('imported-products.sheet', $p));
+        $this->assertSame('https://es.aliexpress.com/item/222.html', $p->fresh()->meta['source_url']);
+    }
+
+    public function test_autogenesi_preserves_link_when_no_supplier_photo_matches(): void
+    {
+        $p = $this->product();
+        $p->update(['brand' => 'FORD', 'model' => 'Fiesta', 'year_from' => 2002, 'year_to' => 2008,
+            'image_url' => 'https://www.autoradioitaliano.it/storage/autogenesi/catalog/radio.webp']);
+        $raw = ['ae_item_base_info_dto' => ['subject' => 'Radio Android Ford Fiesta 2002-2008'],
+            'ae_multimedia_info_dto' => ['image_urls' => '//ae01.alicdn.com/kf/radio.jpg'],
+            'ae_item_properties' => ['ae_item_property' => [['attr_name' => 'RAM', 'attr_value' => '2GB']]],
+            'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [[
+                'sku_id' => '333', 'sku_price' => '90.00', 'currency_code' => 'EUR',
+                'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => '4Core 2GB 32GB', 'sku_image' => '//ae01.alicdn.com/kf/variant.jpg']]],
+            ]]]];
+        $api = \Mockery::mock(AutogenesiAliExpressApi::class);
+        $api->shouldReceive('search')->once()->andReturn(['products' => array_map(fn ($id) => ['id' => (string) $id, 'title' => 'Radio Android Ford Fiesta 2002-2008'], range(111, 116))]);
+        $api->shouldReceive('product')->times(6)->andReturn($raw);
+        $this->app->instance(AutogenesiAliExpressApi::class, $api);
+        $this->partialMock(CatalogSupplierImageMatch::class, fn ($m) => $m->shouldReceive('firstMatchingIndex')->once()->andReturn(null));
+
+        $this->post(route('imported-products.find-with-autogenesi', $p))->assertSessionHasErrors('autogenesi')
+            ->assertSessionHas('autogenesi_candidates', fn ($items) => count($items) === 5
+                && $items[0]['url'] === 'https://es.aliexpress.com/item/111.html'
+                && $items[0]['image_url'] === 'https://ae01.alicdn.com/kf/variant.jpg'
+                && $items[4]['url'] === 'https://es.aliexpress.com/item/115.html');
+        $this->assertSame('https://es.aliexpress.com/item/123.html', $p->fresh()->meta['source_url']);
+        $this->get(route('imported-products.sheet', $p))->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->has('autogenesiCandidates', 5));
     }
 
     public function test_reprice_uses_saved_supplier_cost_and_current_radio_rule(): void
@@ -446,6 +576,29 @@ class CatalogVariantMatchTest extends TestCase
         $this->assertSame('b', $b->fresh()->meta['source_sku_id']);
     }
 
+    public function test_attempt_matches_prefixed_supplier_versions_and_corrects_existing_wrong_pair(): void
+    {
+        $p = $this->product();
+        $a = $p->variants()->create(['title' => '2G 32G-A', 'price' => 500,
+            'meta' => ['source_product_id' => '123', 'source_sku_id' => 'c']]);
+        $b = $p->variants()->create(['title' => '2G 32G-B', 'price' => 500]);
+        $c = $p->variants()->create(['title' => '2G 32G-C', 'price' => 500]);
+        $rows = [];
+        foreach (['c', 'b', 'a'] as $id) $rows[] = [
+            'sku_id' => $id, 'sku_price' => '100.00', 'currency_code' => 'EUR',
+            'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [[
+                'sku_property_id' => 14, 'sku_property_value' => strtoupper($id).' 2G 32G',
+            ]]],
+        ];
+        $this->mock(AutogenesiAliExpressApi::class, fn ($m) => $m->shouldReceive('product')->once()
+            ->andReturn(['ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => $rows]]));
+
+        $this->postJson(route('supplier-variants.attempt', $p))->assertOk()->assertJsonPath('result.skipped', 0);
+        $this->assertSame('a', $a->fresh()->meta['source_sku_id']);
+        $this->assertSame('b', $b->fresh()->meta['source_sku_id']);
+        $this->assertSame('c', $c->fresh()->meta['source_sku_id']);
+    }
+
     public function test_create_version_duplicates_all_variants_once_per_letter_without_supplier_mapping(): void
     {
         $p = $this->product();
@@ -627,6 +780,51 @@ class CatalogVariantMatchTest extends TestCase
         $this->postJson(route('supplier-variants.recreate', $p))->assertOk()->assertJsonPath('created', 2);
         $this->assertSame('102', $p->variants()->where('title', '2G 32G')->firstOrFail()->meta['source_sku_id']);
         $this->assertNotNull($p->variants()->where('title', '4G 64G')->first());
+    }
+
+    public function test_recreate_reads_compact_supplier_memory_labels(): void
+    {
+        $p = $this->product();
+        $rows = [
+            ['101', '4G32G', '105.69'],
+            ['102', '8G256G CPAA AHD DVR', '239.69'],
+            ['103', '8G256G CPAA AHD', '273.69'],
+            ['104', '6G128G CPAA AHD', '214.39'],
+            ['105', '4G32G 360', '90.00'],
+        ];
+        $raw = ['ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => array_map(fn ($r) => [
+            'sku_id' => $r[0], 'sku_price' => $r[2], 'currency_code' => 'EUR',
+            'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => $r[1]]]],
+        ], $rows)]];
+        $this->mock(AutogenesiAliExpressApi::class, fn ($m) => $m->shouldReceive('product')->twice()->andReturn($raw));
+        $this->getJson(route('supplier-variants.show', $p))->assertOk()
+            ->assertJsonPath('aliexpress.0.recreate_name', '4G 32G')
+            ->assertJsonPath('aliexpress.2.recreate_name', '8G 256G')
+            ->assertJsonPath('aliexpress.3.recreate_name', '6G 128G');
+        $this->postJson(route('supplier-variants.recreate', $p))->assertOk()->assertJsonPath('created', 3);
+        $this->assertSame('103', $p->variants()->where('title', '8G 256G')->firstOrFail()->meta['source_sku_id']);
+    }
+
+    public function test_recreate_reads_8_dash_256_without_units_and_keeps_versions_separate(): void
+    {
+        $p = $this->product();
+        $rows = [
+            ['101', 'B 8-256 2K AHD DVR', '80.00'],
+            ['102', 'B 8-256 AHD', '100.00'],
+            ['103', 'A 8-256 AHD DVR', '70.00'],
+            ['104', 'A 8-256 AHD', '90.00'],
+        ];
+        $raw = ['ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => array_map(fn ($r) => [
+            'sku_id' => $r[0], 'sku_price' => $r[2], 'currency_code' => 'EUR',
+            'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => $r[1]]]],
+        ], $rows)]];
+        $this->mock(AutogenesiAliExpressApi::class, fn ($m) => $m->shouldReceive('product')->twice()->andReturn($raw));
+        $this->getJson(route('supplier-variants.show', $p))->assertOk()
+            ->assertJsonPath('aliexpress.1.recreate_name', '8G 256G-B')
+            ->assertJsonPath('aliexpress.3.recreate_name', '8G 256G-A');
+        $this->postJson(route('supplier-variants.recreate', $p))->assertOk()->assertJsonPath('created', 2);
+        $this->assertSame('102', $p->variants()->where('title', '8G 256G-B')->firstOrFail()->meta['source_sku_id']);
+        $this->assertSame('104', $p->variants()->where('title', '8G 256G-A')->firstOrFail()->meta['source_sku_id']);
     }
 
     public function test_recreate_uses_dvr_only_when_plain_configuration_is_missing(): void

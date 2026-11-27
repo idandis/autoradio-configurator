@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 
 type Customer = {
@@ -550,6 +550,9 @@ const formatDate = (value: string | null) => value
     <Head title="Clienti" />
 
     <div class="grid min-w-0 max-w-full gap-6 overflow-hidden pb-20">
+        <nav aria-label="Clienti">
+            <Link href="/customers/invoices" class="inline-flex rounded-lg border border-sidebar-border px-4 py-2 text-sm font-medium hover:bg-accent">Fatture</Link>
+        </nav>
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div class="rounded-xl border border-sidebar-border/70 bg-card p-5">
                 <p class="text-sm text-muted-foreground">Clienti importati</p>

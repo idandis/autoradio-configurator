@@ -78,6 +78,42 @@ class AutogenesiCatalogImportTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_dashboard_letters_follow_photo_names_on_import_and_update(): void
+    {
+        $draft = $this->draft();
+        $images = $draft->images;
+        $images[0]['original_name'] = 'Peugeot-B.png';
+        $images[1]['original_name'] = 'Peugeot-A.png';
+        foreach ($images as &$image) {
+            $image['dashboard_selected'] = true;
+        }
+        unset($image);
+
+        $variants = $draft->variants;
+        $variants[0]['label'] .= '-A';
+        $variants[1]['label'] .= '-B';
+        $draft->update([
+            'images' => $images,
+            'variants' => $variants,
+            'metadata' => ['dashboard_selection_explicit' => true],
+        ]);
+
+        $url = '/autogenesi/'.$draft->id.'/import-configurator';
+        $this->post($url)->assertSessionHasNoErrors();
+        $product = ConfiguratorProduct::sole();
+        $this->assertSame(['B', 'A'], array_column($product->meta['original_dashboard_images'], 'variant'));
+
+        $images = array_reverse($draft->fresh()->images);
+        $draft->update(['images' => $images]);
+        $this->post($url)->assertSessionHasNoErrors();
+        $this->assertSame(['A', 'B'], array_column($product->fresh()->meta['original_dashboard_images'], 'variant'));
+
+        $this->getJson('/configurator/catalog/specific-screens?brand=PEUGEOT&model=2008&year=2016')
+            ->assertOk()
+            ->assertJsonPath('products.0.originalDashboardImages.0.variant', 'A')
+            ->assertJsonPath('products.0.originalDashboardImages.1.variant', 'B');
+    }
+
     public function test_reimport_updates_same_catalog_preserving_variant_ids_and_removing_deleted_variants(): void
     {
         $draft = $this->draft();
@@ -233,6 +269,92 @@ class AutogenesiCatalogImportTest extends TestCase
         $this->post('/autogenesi/'.$draft->id.'/dashboard-image')->assertRedirect()->assertSessionHasErrors('dashboard');
         $this->assertSame($draft->images, $draft->fresh()->images);
         Http::assertSentCount(1);
+    }
+
+    public function test_standard_accessories_image_is_added_to_draft_and_imported_product(): void
+    {
+        $draft = $this->draft();
+        $original = $draft->images;
+        config(['services.openai.api_key' => 'test', 'services.openai.image_model' => 'gpt-image-1-mini']);
+        $image = imagecreatetruecolor(1024, 1024);
+        $white = imagecolorallocate($image, 255, 255, 255);
+        $red = imagecolorallocate($image, 255, 0, 0);
+        imagefill($image, 0, 0, $white);
+        imagefilledrectangle($image, 90, 150, 150, 170, $red);
+        ob_start(); imagepng($image); $bytes = ob_get_clean(); imagedestroy($image);
+        Http::fake(['api.openai.com/v1/images/generations' => Http::response(['data' => [['b64_json' => base64_encode($bytes)]]])]);
+
+        $this->post('/autogenesi/'.$draft->id.'/standard-accessories')->assertRedirect()->assertSessionHasNoErrors();
+        $photos = $draft->fresh()->images;
+        $this->assertSame($original, array_slice($photos, 0, count($original)));
+        $this->assertSame('accessori', $photos[2]['role']);
+        $this->assertTrue($photos[2]['illustrative']);
+        $stored = Storage::disk('local')->get($photos[2]['path']);
+        $this->assertSame($bytes, $stored);
+        $this->assertSame([1024, 1024], array_slice(getimagesizefromstring($stored), 0, 2));
+        $result = imagecreatefromstring($stored);
+        $this->assertSame(0xff0000, imagecolorat($result, 140, 160) & 0xffffff);
+        $this->assertNotSame(0xff0000, imagecolorat($result, 140, 220) & 0xffffff);
+        imagedestroy($result);
+        $this->assertSame(hash('sha256', $stored), $photos[2]['sha256']);
+
+        $this->post('/autogenesi/'.$draft->id.'/import-configurator')->assertRedirect()->assertSessionHasNoErrors();
+        $catalog = ConfiguratorProduct::firstOrFail();
+        $this->post('/imported-products/'.$catalog->id.'/sheet/standard-accessories')->assertRedirect()->assertSessionHasNoErrors();
+        $catalogImages = $catalog->fresh()->meta['product_sheet_images'];
+        $this->assertCount(4, $catalogImages);
+        $this->assertSame('accessori', $catalogImages[3]['role']);
+        $this->assertTrue($catalogImages[3]['illustrative']);
+        Storage::disk('public')->assertExists(substr($catalogImages[3]['catalog_url'], strlen('/storage/')));
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($r) => str_contains($r['prompt'], 'rear-camera RCA input cable') && str_contains($r['prompt'], 'radio antenna adapter'));
+    }
+
+    public function test_standard_accessories_regenerates_an_image_that_already_has_labels(): void
+    {
+        if (! is_executable('/opt/homebrew/bin/tesseract') && ! is_executable('/usr/local/bin/tesseract') && ! is_executable('/usr/bin/tesseract')) {
+            $this->markTestSkipped('Tesseract non disponibile.');
+        }
+
+        $draft = $this->draft();
+        config(['services.openai.api_key' => 'test', 'services.openai.image_model' => 'gpt-image-1-mini']);
+        $image = imagecreatetruecolor(1024, 1024);
+        $white = imagecolorallocate($image, 255, 255, 255);
+        $black = imagecolorallocate($image, 0, 0, 0);
+        imagefilledrectangle($image, 0, 0, 1023, 1023, $white);
+        imagettftext($image, 60, 0, 100, 300, $black, '/System/Library/Fonts/Supplemental/Arial.ttf', 'GPS ANTENNA');
+        ob_start(); imagepng($image); $labelled = ob_get_clean();
+        imagefilledrectangle($image, 0, 0, 1023, 1023, $white);
+        ob_start(); imagepng($image); $plain = ob_get_clean();
+        imagedestroy($image);
+        Http::fake(['api.openai.com/v1/images/generations' => Http::sequence()
+            ->push(['data' => [['b64_json' => base64_encode($labelled)]]])
+            ->push(['data' => [['b64_json' => base64_encode($plain)]]])]);
+
+        $this->post('/autogenesi/'.$draft->id.'/standard-accessories')->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertCount(3, $draft->fresh()->images);
+        Http::assertSentCount(2);
+    }
+
+    public function test_standard_accessories_rejects_text_after_three_new_images(): void
+    {
+        if (! is_executable('/opt/homebrew/bin/tesseract') && ! is_executable('/usr/local/bin/tesseract') && ! is_executable('/usr/bin/tesseract')) {
+            $this->markTestSkipped('Tesseract non disponibile.');
+        }
+
+        $draft = $this->draft();
+        config(['services.openai.api_key' => 'test', 'services.openai.image_model' => 'gpt-image-1-mini']);
+        $image = imagecreatetruecolor(1024, 1024);
+        $white = imagecolorallocate($image, 255, 255, 255);
+        $black = imagecolorallocate($image, 0, 0, 0);
+        imagefill($image, 0, 0, $white);
+        imagettftext($image, 30, 0, 75, 230, $black, '/System/Library/Fonts/Supplemental/Arial.ttf', 'GPS ANTENNA');
+        ob_start(); imagepng($image); $bytes = ob_get_clean(); imagedestroy($image);
+        Http::fake(['api.openai.com/v1/images/generations' => Http::response(['data' => [['b64_json' => base64_encode($bytes)]]])]);
+
+        $this->post('/autogenesi/'.$draft->id.'/standard-accessories')->assertRedirect()->assertSessionHasErrors('accessories');
+        $this->assertCount(2, $draft->fresh()->images);
+        Http::assertSentCount(3);
     }
     public function test_image_order_and_dashboard_flag_are_saved_and_used_by_exports_and_catalog(): void
     {

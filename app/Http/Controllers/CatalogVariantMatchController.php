@@ -8,6 +8,7 @@ use App\Services\AutogenesiAliExpressApi;
 use App\Services\AutogenesiApiImport;
 use App\Services\AutogenesiPrice;
 use App\Services\CatalogPriceUpdater;
+use App\Services\CatalogSupplierImageMatch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -15,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class CatalogVariantMatchController extends Controller
 {
-    public function findWithAutogenesi(Request $request, ConfiguratorProduct $product, AutogenesiAliExpressApi $api, AutogenesiApiImport $import, CatalogPriceUpdater $updater)
+    public function findWithAutogenesi(Request $request, ConfiguratorProduct $product, AutogenesiAliExpressApi $api, AutogenesiApiImport $import, CatalogPriceUpdater $updater, CatalogSupplierImageMatch $images)
     {
         abort_unless(app()->environment('local') && $updater->isRadio($product), 403);
         $brand = trim(explode('|', (string) $product->brand)[0]);
@@ -24,43 +25,131 @@ class CatalogVariantMatchController extends Controller
         if (!$brand || !$model || !$vehicle['year_from'] || !$vehicle['year_to']) {
             return back()->withErrors(['autogenesi' => 'Marca, modello e anni della radio sono necessari per la ricerca AutoGenesi.']);
         }
+        $referenceUrls = $this->referenceUrls($product);
+        if (!$referenceUrls) return back()->withErrors(['autogenesi' => 'Foto del prodotto assente: aggiungila prima di cercare un nuovo link.']);
+        $knownSources = $updater->sources($product);
+        foreach ((array) data_get($product->meta, 'supplier_link_history', []) as $entry) {
+            array_push($knownSources, ...(array) ($entry['source_ids'] ?? []));
+            if (!empty($entry['replaced_by'])) $knownSources[] = (string) $entry['replaced_by'];
+        }
+        $knownSources = array_unique(array_map('strval', $knownSources));
         set_time_limit(180);
         try {
-            $results = $api->search($request->user()->id, "radio {$brand} {$model} {$vehicle['year_from']}", 'best_match');
-            $chosen = null;
-            foreach (array_slice($results['products'], 0, 12) as $candidate) {
-                if (!$import->relevant($candidate['title'], $vehicle)) continue;
-                try {
-                    $raw = $api->product($request->user()->id, $candidate['id']);
-                    if (!$import->headUnit($raw, $vehicle) || !$this->coversVehicleYears((string) data_get($raw, 'ae_item_base_info_dto.subject'), $vehicle)) continue;
-                    $offers = $updater->offers($raw, $candidate['id']);
-                    if (!$offers) continue;
-                    $chosen = ['id' => $candidate['id'], 'offers' => $offers];
-                    break;
-                } catch (\RuntimeException $e) {
-                    if (preg_match('/autorizzazione|token|session/i', $e->getMessage())) throw $e;
+            $eligible = [];
+            $seen = [];
+            $scanned = 0;
+            $years = [];
+            foreach (array_unique([$vehicle['year_from'], $vehicle['year_to']]) as $year) {
+                $results = $api->search($request->user()->id, "radio {$brand} {$model} {$year}", 'best_match');
+                $years[] = $year;
+                $scanned += (int) ($results['scanned'] ?? count($results['products']));
+                foreach ($results['products'] as $candidate) {
+                    $id = (string) $candidate['id'];
+                    if (isset($seen[$id]) || in_array($id, $knownSources, true)) continue;
+                    $seen[$id] = true;
+                    if (!$import->relevant($candidate['title'], $vehicle)) continue;
+                    try {
+                        $raw = $api->product($request->user()->id, $id);
+                        if (!$import->headUnit($raw, $vehicle)) continue;
+                        $matchedYears = $this->matchingVehicleYears((string) data_get($raw, 'ae_item_base_info_dto.subject'), $vehicle);
+                        if ($matchedYears === null) continue;
+                        $offers = $updater->offers($raw, $id);
+                        if (!$offers) continue;
+                        $eligible[] = ['id' => $id, 'offers' => $offers, 'raw' => $raw, 'years' => $matchedYears];
+                    } catch (\RuntimeException $e) {
+                        if (preg_match('/autorizzazione|token|session/i', $e->getMessage())) throw $e;
+                    }
                 }
+                if ($eligible) break;
             }
-            if (!$chosen) return back()->withErrors(['autogenesi' => 'Nessuna autoradio compatibile con varianti disponibili trovata tramite API.']);
+            if (!$eligible) return back()->withErrors(['autogenesi' => 'Ricerca API completata: '.$scanned.' risultati esaminati per gli anni '.implode(' e ', $years).'. Nessun nuovo link compatibile con varianti disponibili. I link già usati sono esclusi.']);
+            $index = $images->firstMatchingIndex($referenceUrls, $eligible);
+            if ($index === null) return back()->withErrors(['autogenesi' => 'Nessuna autoradio trovata con una foto variante sufficientemente simile alle foto del prodotto. Link invariato.'])
+                ->with('autogenesi_candidates', array_map(function ($candidate) use ($images) {
+                    return ['title' => (string) data_get($candidate['raw'], 'ae_item_base_info_dto.subject', ''),
+                        'url' => 'https://es.aliexpress.com/item/'.$candidate['id'].'.html',
+                        'image_url' => $images->variantUrls($candidate['raw'])[0] ?? null];
+                }, array_slice($eligible, 0, 5)));
+            $chosen = $eligible[$index];
             DB::transaction(function () use ($product, $chosen, $updater) {
                 $current = $product->newQuery()->lockForUpdate()->findOrFail($product->id);
                 $this->replaceLink($current, $chosen['id'], 0, $updater);
+                $this->updateVehicleYears($current, $chosen['years']);
                 $updater->apply($current->id, $chosen['offers'], null, null, false, true);
             });
-            return redirect()->route('imported-products.sheet', $product);
+            $redirect = redirect()->route('imported-products.sheet', $product);
+            if ($chosen['years']['year_from'] !== $vehicle['year_from'] || $chosen['years']['year_to'] !== $vehicle['year_to']) {
+                $redirect->with('year_range_changed', $chosen['years']);
+            }
+            return $redirect;
         } catch (\RuntimeException $e) {
             return back()->withErrors(['autogenesi' => $e->getMessage()]);
         }
     }
 
-    private function coversVehicleYears(string $title, array $vehicle): bool
+    private function referenceUrls(ConfiguratorProduct $product): array
+    {
+        $photos = collect(data_get($product->meta, 'product_sheet_images', []))
+            ->filter(fn ($image) => ($image['role'] ?? 'prodotto') === 'prodotto')
+            ->reject(fn ($image) => ($image['ai_generated'] ?? false) || collect([
+                data_get($image, 'original.file_name'), data_get($image, 'original.source_url'), $image['source_url'] ?? null,
+            ])->contains(fn ($value) => str_contains(strtolower((string) $value), 'gps_generated_')))
+            ->flatMap(fn ($image) => array_filter([$image['catalog_url'] ?? null, data_get($image, 'original.source_url'), $image['source_url'] ?? null]))
+            ->filter()->unique()->values();
+        $originals = $photos->reject(fn ($url) => str_contains(strtolower((string) parse_url($url, PHP_URL_PATH)), 'gps_generated_'));
+
+        return ($originals->isNotEmpty() ? $originals : $photos->push($product->image_url)->filter()->unique())
+            ->take(4)->values()->all();
+    }
+
+    private function matchingVehicleYears(string $title, array $vehicle): ?array
     {
         preg_match_all('/\b((?:19|20)\d{2})\s*[-–—]\s*((?:19|20)\d{2})\b/u', $title, $ranges, PREG_SET_ORDER);
+        $matches = [];
         foreach ($ranges as $range) {
-            if ((int) $range[1] <= $vehicle['year_from'] && (int) $range[2] >= $vehicle['year_to']) return true;
+            $from = (int) $range[1];
+            $to = (int) $range[2];
+            if ($from <= $to && $from <= $vehicle['year_to'] && $to >= $vehicle['year_from']
+                && abs($from - $vehicle['year_from']) <= 2 && abs($to - $vehicle['year_to']) <= 2) {
+                $matches[] = ['year_from' => $from, 'year_to' => $to];
+            }
         }
-        if ($vehicle['year_from'] === $vehicle['year_to']) return (bool) preg_match('/\b'.$vehicle['year_from'].'\b/', $title);
-        return false;
+        if ($matches) {
+            usort($matches, fn ($a, $b) => (abs($a['year_from'] - $vehicle['year_from']) + abs($a['year_to'] - $vehicle['year_to']))
+                <=> (abs($b['year_from'] - $vehicle['year_from']) + abs($b['year_to'] - $vehicle['year_to'])));
+            return $matches[0];
+        }
+        if (!$ranges && $vehicle['year_from'] === $vehicle['year_to']) {
+            preg_match_all('/\b(?:19|20)\d{2}\b/', $title, $years);
+            foreach ($years[0] as $year) {
+                if (abs((int) $year - $vehicle['year_from']) <= 2) return ['year_from' => (int) $year, 'year_to' => (int) $year];
+            }
+        }
+        return null;
+    }
+
+    private function updateVehicleYears(ConfiguratorProduct $product, array $years): void
+    {
+        $oldFrom = (int) $product->year_from;
+        $oldTo = (int) $product->year_to;
+        if ($oldFrom === $years['year_from'] && $oldTo === $years['year_to']) return;
+        $meta = $product->meta ?? [];
+        if (isset($meta['vehicle_compatibilities']) && is_array($meta['vehicle_compatibilities'])) {
+            foreach ($meta['vehicle_compatibilities'] as &$entry) {
+                if ((int) ($entry['year_from'] ?? 0) === $oldFrom && (int) ($entry['year_to'] ?? 0) === $oldTo) {
+                    $entry['year_from'] = $years['year_from'];
+                    $entry['year_to'] = $years['year_to'];
+                }
+            }
+            unset($entry);
+        }
+        $pattern = '/\b'.$oldFrom.'\s*[-–—]\s*'.$oldTo.'\b/u';
+        $replacement = $years['year_from'].'-'.$years['year_to'];
+        $titles = [];
+        foreach (['title', 'title_it', 'title_en'] as $field) {
+            if ($product->$field !== null) $titles[$field] = preg_replace($pattern, $replacement, $product->$field);
+        }
+        $product->update($titles + ['year_from' => $years['year_from'], 'year_to' => $years['year_to'], 'meta' => $meta]);
     }
 
     public function reprice(ConfiguratorProduct $product, ConfiguratorVariant $variant, AutogenesiPrice $price, CatalogPriceUpdater $updater, AutogenesiAliExpressApi $api)
@@ -121,7 +210,7 @@ class CatalogVariantMatchController extends Controller
                     $label = implode(' · ', $names) ?: ($row['sku_attr'] ?? $id);
                     $suppliers[] = ['source_id' => $source, 'sku_id' => $id, 'label' => $label,
                         'cost' => $available[$id]['cost'] ?? null, 'minimum' => isset($available[$id]) ? app(\App\Services\AutogenesiPrice::class)->quote($available[$id]['cost'])['selling_price'] : null,
-                        'available' => isset($available[$id]), 'recreate_name' => $updater->recreatedVariantName($label, $available[$id]['configuration_profile'] ?? null),
+                        'available' => isset($available[$id]), 'recreate_name' => $updater->recreatedVariantName($label, $available[$id]['configuration_profile'] ?? null, $source),
                         'url' => 'https://es.aliexpress.com/item/'.$source.'.html'];
                 }
             } catch (\RuntimeException $e) { $errors[] = $source.': '.$e->getMessage(); }
@@ -229,7 +318,7 @@ class CatalogVariantMatchController extends Controller
         if (isset($rows['sku_id'])) $rows = [$rows];
         $eligible = [];
         foreach ($offers as $offer) {
-            $name = $updater->recreatedVariantName($offer['label'], $offer['configuration_profile'] ?? null);
+            $name = $updater->recreatedVariantName($offer['label'], $offer['configuration_profile'] ?? null, $source);
             if ($offer['sku_id'] === '' || $name === null) continue;
             if (!isset($eligible[$name])
                 || (bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) > (bool) preg_match('/\bDVR\b/iu', $offer['label'])

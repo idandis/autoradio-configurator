@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Http;
 
 class ShopifyIdSync
 {
-    public function sync(ConfiguratorProduct $product, bool $refresh = false): array
+    public function sync(ConfiguratorProduct $product, bool $refresh = false, ?int $selectedVariantId = null): array
     {
         $url = rtrim((string) (config('services.shopify.storefront_url') ?: 'https://www.autoradiocanario.com'), '/');
         $response = Http::acceptJson()->connectTimeout(5)->timeout(12)
@@ -27,6 +27,7 @@ class ShopifyIdSync
         $used = $refresh ? [] : $product->variants->pluck('shopify_variant_id')->filter()->mapWithKeys(fn ($id) => [(string) $id => true])->all();
         $updated = 0;
         $unmatched = 0;
+        $selectedShopifyId = null;
         foreach ($product->variants as $variant) {
             if (! $refresh && filled($variant->shopify_variant_id)) continue;
             $sku = trim((string) $variant->sku);
@@ -49,6 +50,9 @@ class ShopifyIdSync
                 $variant->update(['shopify_variant_id' => $id]);
                 $updated++;
             }
+            if ($variant->id === $selectedVariantId && ($matches->first()['available'] ?? false) === true) {
+                $selectedShopifyId = $id;
+            }
             $used[$id] = true;
         }
 
@@ -58,6 +62,8 @@ class ShopifyIdSync
             $product->update(['meta' => $meta]);
         }
 
-        return ['status' => $updated ? 'updated' : ($unmatched ? 'unmatched' : 'unchanged'), 'variants' => $updated];
+        $result = ['status' => $updated ? 'updated' : ($unmatched ? 'unmatched' : 'unchanged'), 'variants' => $updated];
+
+        return $selectedVariantId === null ? $result : $result + ['selected_variant_id' => $selectedShopifyId];
     }
 }

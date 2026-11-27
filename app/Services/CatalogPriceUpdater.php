@@ -70,7 +70,7 @@ class CatalogPriceUpdater
         return trim($label) !== '' && !$this->excludedVariant($label);
     }
 
-    public function recreatedVariantName(string $label, ?string $profile = null): ?string
+    public function recreatedVariantName(string $label, ?string $profile = null, ?string $source = null): ?string
     {
         if (!$this->eligibleRecreatedVariant($label)) return null;
         if (preg_match('/\b(\d{1,2})\s*G(?:B)?\s*RAM\b/iu', $label, $ramMatch)
@@ -80,6 +80,10 @@ class CatalogPriceUpdater
             $ram = (int) $memory[1]; $rom = (int) $memory[2];
         } elseif (preg_match('/\b(\d{1,2})\s*G(?:B)?\s*[-+\/ ,·]+\s*(16|32|64|128|256|512|1024)\b/iu', $label, $memory)) {
             $ram = (int) $memory[1]; $rom = (int) $memory[2];
+        } elseif (($memory = $this->memory($label)) !== null) {
+            [$ram, $rom] = $memory;
+        } elseif (($memory = $this->mappedMemory($label, $source)) !== null) {
+            [$ram, $rom] = $memory;
         } elseif (in_array($profile, [RadioVariantConfigurations::PROFILE, RadioVariantConfigurations::SINOSMART_PROFILE], true)) {
             $resolved = app(RadioVariantConfigurations::class)->resolve($label, $profile, null, null);
             if (!$resolved['memory']) return null;
@@ -96,13 +100,25 @@ class CatalogPriceUpdater
         return ($cores ? $cores.'Core ' : '').$ram.'G '.$rom.'G'.(($version = $this->variantVersion($label)) ? '-'.$version : '');
     }
 
+    private function mappedMemory(string $label, ?string $source): ?array
+    {
+        $map = $source ? config('autogenesi.supplier_memory_map.'.$source, []) : [];
+        if (!$map || !preg_match_all('/\b(16|32|64|128|256|512|1024)\s*G(?:B)?\b/iu', $label, $matches)) return null;
+        $roms = array_unique(array_map('intval', $matches[1]));
+        if (count($roms) !== 1) return null;
+        $rom = reset($roms);
+        return isset($map[$rom]) ? [(int) $map[$rom], $rom] : null;
+    }
+
     public function variantVersion(string $label): ?string
     {
         if (preg_match('/-([A-Z])$/u', trim($label), $m)
             || preg_match('/\b(?:MODEL(?:LO)?|VERSION(?:E)?|TYPE|TIPO)\s*[-:]?\s*([A-Z])\b/iu', $label, $m)
             || preg_match('/\)\s*[- ]?\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)
             || preg_match('/\b(?:16|32|64|128|256|512|1024)\s*G(?:B)?\s*[- ]\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)
-            || preg_match('/(?:^|[\s-])([A-Z])\s*-\s*(?=\d{1,2}\s*G(?:B)?\b)/iu', $label, $m)) {
+            || preg_match('/(?:^|[\s-])([A-Z])\s*-\s*(?=\d{1,2}\s*G(?:B)?\b)/iu', $label, $m)
+            || preg_match('/(?:^|[\s·])([A-Z])\s+(?=\d{1,2}\s*[-+\/]\s*(?:16|32|64|128|256|512|1024)(?!\d))/iu', $label, $m)
+            || preg_match('/(?:^|[\s·])([A-Z])\s+(?=\d{1,2}\s*G(?:B)?\s+(?:16|32|64|128|256|512|1024)\s*G(?:B)?\b)/iu', $label, $m)) {
             return strtoupper($m[1]);
         }
         return null;
@@ -110,7 +126,9 @@ class CatalogPriceUpdater
 
     private function memory(string $label): ?array
     {
-        if (!preg_match('/\b(\d{1,2})\s*(?:G(?:B)?)?\s*[-+\/ ,]+\s*(\d{2,4})\s*G(?:B)?\b/iu', $label, $m)) return null;
+        if (!preg_match('/\b(\d{1,2})\s*(?:G(?:B)?)?\s*[-+\/ ,]+\s*(\d{2,4})\s*G(?:B)?\b/iu', $label, $m)
+            && !preg_match('/(?<![\pL\pN])(\d{1,2})\s*[-+\/]\s*(16|32|64|128|256|512|1024)(?!\d)/iu', $label, $m)
+            && !preg_match('/(?<![\pL\pN])(\d{1,2})\s*G(?:B)?\s*(16|32|64|128|256|512|1024)\s*G(?:B)?(?![\pL\pN])/iu', $label, $m)) return null;
         return (int) $m[1] >= 1 && (int) $m[1] <= 32 ? [(int) $m[1], (int) $m[2]] : null;
     }
 

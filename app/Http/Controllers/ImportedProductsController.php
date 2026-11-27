@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ConfiguratorProduct;
 use App\Models\InstallationZoneProduct;
+use App\Services\DashboardVariants;
 use App\Services\ProductHtml;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
@@ -207,7 +208,16 @@ class ImportedProductsController extends Controller
             }
             $meta = $current->meta ?? [];
             $old = collect($meta['original_dashboard_images'] ?? [])->keyBy('url');
-            $meta['original_dashboard_images'] = array_map(fn ($url) => $old->get($url) ?? ['url' => $url, 'variant' => null], $urls);
+            $variants = $current->variants
+                ->map(fn ($variant) => DashboardVariants::suffix($variant->option_value ?: $variant->title))
+                ->filter()->all();
+            $sheetImages = collect($meta['product_sheet_images'] ?? [])->keyBy('catalog_url');
+            $meta['original_dashboard_images'] = array_map(function ($url) use ($old, $variants, $sheetImages) {
+                $photo = $old->get($url) ?? ['url' => $url];
+                $photo['variant'] = DashboardVariants::fromPhoto($photo, $variants, $sheetImages->get($url));
+
+                return $photo;
+            }, $urls);
             $current->update(['meta' => $meta]);
         });
 

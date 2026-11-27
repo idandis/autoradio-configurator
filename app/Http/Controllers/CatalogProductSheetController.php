@@ -35,7 +35,7 @@ class CatalogProductSheetController extends Controller
             'ai_generated' => (bool) ($im['ai_generated'] ?? false), 'web_sources' => $im['web_sources'] ?? [], 'local_only' => false,
             'role' => $im['role'], 'source_url' => $im['source_url'] ?? null, 'width' => $im['width'], 'height' => $im['height'],
         ], $p->images, array_keys($p->images));
-        return Inertia::render('Autogenesi', ['reimportImagesResult' => session('reimport_images_result'), 'catalogEdit' => true, 'catalogCategory' => $product->category, 'catalogRadio' => app(\App\Services\CatalogPriceUpdater::class)->isRadio($product), 'products' => [$data], 'local' => app()->environment('local'), 'batches' => [], 'detectionMaxYear' => now()->year - 1]);
+        return Inertia::render('Autogenesi', ['reimportImagesResult' => session('reimport_images_result'), 'yearRangeChanged' => session('year_range_changed'), 'autogenesiCandidates' => session('autogenesi_candidates', []), 'catalogEdit' => true, 'catalogCategory' => $product->category, 'catalogRadio' => app(\App\Services\CatalogPriceUpdater::class)->isRadio($product), 'products' => [$data], 'local' => app()->environment('local'), 'batches' => [], 'detectionMaxYear' => now()->year - 1]);
     }
 
     public function action(Request $request, ConfiguratorProduct $product, ?int $index = null)
@@ -45,7 +45,7 @@ class CatalogProductSheetController extends Controller
         $methods = ['stop-processing' => 'stopProcessing', 'description-link' => 'descriptionFromLink', 'reimport-images' => 'reimportImages', 'update' => 'update', 'store-variant' => 'storeVariant', 'destroy-variant' => 'destroyVariant',
             'image' => 'image', 'remove-image' => 'removeImage', 'upload-images' => 'uploadImages', 'image-layout' => 'imageLayout',
             'edit-image' => 'editImage', 'white-image' => 'editImage', 'upscale-image' => 'editImage', 'clean-ai-image' => 'editImage', 'restore-image' => 'editImage',
-            'paint-image' => 'paintImage', 'crop-image' => 'cropImage', 'cleanup-text' => 'cleanupText', 'clean-image' => 'cleanupText', 'dashboard-image' => 'generateDashboard'];
+            'paint-image' => 'paintImage', 'crop-image' => 'cropImage', 'cleanup-text' => 'cleanupText', 'clean-image' => 'cleanupText', 'dashboard-image' => 'generateDashboard', 'standard-accessories' => 'generateStandardAccessories'];
         abort_unless(isset($methods[$action]), 404);
         if ($index !== null && $action !== 'remove-image') {
             $id = $request->input('image_id', $request->query('v'));

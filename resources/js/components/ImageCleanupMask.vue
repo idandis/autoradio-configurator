@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 const props = defineProps<{ src: string; busy: boolean; error?: string; enhance?: boolean }>();
-const emit = defineEmits<{ save: [data: { mask: File; strength: number }]; ai: [mask: File]; cancel: [] }>();
+const emit = defineEmits<{ save: [data: { mask: File; strength: number }]; ai: [mask: File]; interrupt: []; cancel: [] }>();
 const image = ref<HTMLImageElement | null>(null), canvas = ref<HTMLCanvasElement | null>(null);
 const strength = ref(12);
 const size = ref(20), ready = ref(false), drawing = ref(false), eraser = ref(false);
@@ -71,7 +71,7 @@ const save = (ai = false) => {
                 </div>
                 <p v-if="error || props.error" role="alert" class="mt-3 text-sm text-red-600">{{ error || props.error }}</p>
                 <p v-if="enhance" class="mt-3 text-xs text-muted-foreground">La ricostruzione usa la foto visibile, anche dopo un ritaglio. Fuori dalla selezione il contenuto resta invariato; l’output quadrato mantiene le proporzioni. Controlla le zone ricostruite.</p>
-                <div class="mt-4 flex flex-wrap justify-end gap-3"><button type="button" :disabled="busy" class="rounded border px-4 py-2" @click="emit('cancel')">Annulla</button><button v-if="enhance" type="button" :disabled="busy || !ready || drawing" class="rounded border border-violet-500 px-4 py-2 text-violet-500 disabled:opacity-50" @click="save(true)">{{ busy ? 'Elaborazione in corso…' : 'Ricostruisci zone selezionate' }}</button><button type="button" :disabled="busy || !ready || drawing" class="rounded bg-foreground px-4 py-2 text-background disabled:opacity-50" @click="save(false)">{{ busy ? 'Elaborazione in corso…' : 'Sfoca scritte selezionate' }}</button></div>
+                <div class="mt-4 flex flex-wrap justify-end gap-3"><button v-if="busy" type="button" class="rounded bg-red-600 px-4 py-2 text-white" @click="emit('interrupt')">Interrompi</button><button type="button" :disabled="busy" class="rounded border px-4 py-2" @click="emit('cancel')">Annulla</button><button v-if="enhance" type="button" :disabled="busy || !ready || drawing" class="rounded border border-violet-500 px-4 py-2 text-violet-500 disabled:opacity-50" @click="save(true)">{{ busy ? 'Elaborazione in corso…' : 'Ricostruisci zone selezionate' }}</button><button type="button" :disabled="busy || !ready || drawing" class="rounded bg-foreground px-4 py-2 text-background disabled:opacity-50" @click="save(false)">{{ busy ? 'Elaborazione in corso…' : 'Sfoca scritte selezionate' }}</button></div>
             </section>
         </div>
     </Teleport>

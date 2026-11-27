@@ -305,9 +305,33 @@ class AutogenesiTest extends TestCase
         config(['services.openai.api_key' => 'test-key', 'services.openai.image_model' => 'gpt-image-1-mini']);
         $file = UploadedFile::fake()->image('edited.png', 1024, 1024);
         $bytes = file_get_contents($file->getRealPath());
-        Http::fake(['https://api.openai.com/v1/images/*' => Http::response(['data' => [['b64_json' => base64_encode($bytes)]]])]);
+        $stone = $this->fakeSceneStone();
+        Http::fake([
+            'https://api.openai.com/v1/responses' => Http::response(['status' => 'completed', 'output' => [[
+                'content' => [['type' => 'output_text', 'text' => '{"orientation":"landscape","lean":"upright","tilt_degrees":0,"view":"front"}']],
+            ]]]),
+            'https://api.openai.com/v1/images/*' => fn ($r) => Http::response(['data' => [[
+                'b64_json' => base64_encode($r['background'] === 'transparent' ? $stone : $bytes),
+            ]]]),
+        ]);
 
         return $bytes;
+    }
+
+    private function fakeSceneStone(): string
+    {
+        $image = imagecreatetruecolor(1024, 1024);
+        imagealphablending($image, false); imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
+        imagefilledrectangle($image, 80, 600, 943, 849, imagecolorallocatealpha($image, 170, 115, 60, 0));
+        ob_start(); imagepng($image); $bytes = ob_get_clean(); imagedestroy($image);
+
+        return $bytes;
+    }
+
+    private function sceneInput(string $id): array
+    {
+        return ['image_id' => $id, 'points' => [[10, 10], [200, 10], [200, 200], [10, 200]]];
     }
 
     public function test_scene_composite_preserves_product_ratio_and_pixels_without_ai_redrawing(): void
@@ -315,6 +339,7 @@ class AutogenesiTest extends TestCase
         $source = imagecreatetruecolor(600, 400);
         imagefill($source, 0, 0, imagecolorallocate($source, 255, 0, 255));
         imagefilledrectangle($source, 100, 100, 499, 299, imagecolorallocate($source, 15, 55, 95));
+        imagefilledrectangle($source, 150, 140, 250, 190, imagecolorallocate($source, 45, 180, 75));
         $path = $this->dir.'/composite-source.png';
         imagepng($source, $path);
         $bg = imagecreatetruecolor(1024, 1024);
@@ -332,12 +357,22 @@ class AutogenesiTest extends TestCase
                 }
             }
         }
-        $this->assertSame(860, $right - $left + 1);
-        $this->assertSame(430, $bottom - $top + 1);
+        $this->assertSame(400, $right - $left + 1);
+        $this->assertSame(200, $bottom - $top + 1);
         $this->assertSame(759, $bottom);
-        $this->assertNotSame(imagecolorat($bg, 512, 765), imagecolorat($out, 512, 765));
-        $this->assertSame($color, imagecolorat($out, 512, 512));
+        $this->assertSame(imagecolorat($bg, 512, 765), imagecolorat($out, 512, 765));
+        $this->assertSame($color, imagecolorat($out, 512, 700));
+        $this->assertSame(imagecolorat($source, 200, 160), imagecolorat($out, 412, 620));
         $this->assertSame(imagecolorat($bg, 0, 0), imagecolorat($out, 0, 0));
+        $scene = app(\App\Services\AutogenesiSceneComposite::class)->prepare($path,
+            [[100, 100], [499, 100], [499, 299], [100, 299]]);
+        $sceneOut = imagecreatefromstring(app(\App\Services\AutogenesiSceneComposite::class)
+            ->composeScene($background, $this->fakeSceneStone(), $scene));
+        $this->assertSame($color, imagecolorat($sceneOut, 512, 700));
+        $this->assertSame(imagecolorat($source, 200, 160), imagecolorat($sceneOut, 412, 620));
+        $this->assertSame(170 << 16 | 115 << 8 | 60, imagecolorat($sceneOut, 512, 820));
+        $this->assertSame(imagecolorat($bg, 0, 0), imagecolorat($sceneOut, 0, 0));
+        imagedestroy($sceneOut);
         $mask = imagecreatetruecolor(600, 400);
         imagefilledrectangle($mask, 100, 100, 499, 299, imagecolorallocate($mask, 255, 255, 255));
         $maskPath = $this->dir.'/mask.png'; imagepng($mask, $maskPath);
@@ -347,7 +382,31 @@ class AutogenesiTest extends TestCase
         foreach ([$source, $bg, $out] as $im) imagedestroy($im);
     }
 
-    public function test_automatic_contour_upload_uses_mask_without_sending_product_to_ai(): void
+    public function test_scene_composite_preserves_a_tall_slanted_radio(): void
+    {
+        $source = imagecreatetruecolor(300, 500);
+        imagefill($source, 0, 0, imagecolorallocate($source, 255, 255, 255));
+        $radio = imagecolorallocate($source, 50, 30, 20);
+        $points = [[80, 30], [215, 45], [225, 430], [55, 430]];
+        imagefilledpolygon($source, array_merge(...$points), $radio);
+        $path = $this->dir.'/portrait-radio.png';
+        imagepng($source, $path);
+        $landscape = imagecreatetruecolor(1024, 1024);
+        imagefill($landscape, 0, 0, imagecolorallocate($landscape, 185, 210, 235));
+        ob_start(); imagepng($landscape); $background = ob_get_clean();
+        $scene = app(\App\Services\AutogenesiSceneComposite::class)->prepare($path, $points);
+        $out = imagecreatefromstring(app(\App\Services\AutogenesiSceneComposite::class)
+            ->composeScene($background, $this->fakeSceneStone(), $scene));
+
+        $this->assertSame([171, 401], [$scene['width'], $scene['height']]);
+        $this->assertSame($radio, imagecolorat($out, 512, 500));
+        $this->assertSame($radio, imagecolorat($out, 512, 750));
+        $this->assertSame(imagecolorat($landscape, 512, 200), imagecolorat($out, 512, 200));
+        $this->assertSame(170 << 16 | 115 << 8 | 60, imagecolorat($out, 512, 820));
+        foreach ([$source, $landscape, $out] as $im) imagedestroy($im);
+    }
+
+    public function test_automatic_contour_uses_background_only_generation(): void
     {
         $p = $this->import();
         $before = $p->images;
@@ -363,7 +422,9 @@ class AutogenesiTest extends TestCase
         $this->assertSame($before[0], $after[0]);
         $this->assertSame($before[2], $after[2]);
         $this->assertTrue($after[1]['ai_edited']);
-        Http::assertSent(fn ($request) => !$request->hasFile('image') && $request->url() === 'https://api.openai.com/v1/images/generations');
+        Http::assertSent(fn ($request) => ! $request->isMultipart()
+            && $request->url() === 'https://api.openai.com/v1/images/generations');
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.openai.com/v1/responses');
     }
 
     public function test_ai_edits_selected_image_and_restores_original_without_exposing_it(): void
@@ -372,7 +433,8 @@ class AutogenesiTest extends TestCase
         $before = $p->images;
         $this->fakeImageEdit();
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $before[1]['sha256']])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $before[1]['sha256'],
+            'points' => [[10, 10], [200, 10], [200, 200], [10, 200]]])->assertRedirect()->assertSessionHasNoErrors();
         $p->refresh();
         $edited = $p->images[1];
         $this->assertSame($before[0], $p->images[0]);
@@ -384,14 +446,15 @@ class AutogenesiTest extends TestCase
         $this->assertStringNotContainsString($before[1]['source_url'], app(AutogenesiExport::class)->rows($p)[0]['Image Src']);
         $this->get('/autogenesi/'.$p->id.'/images/0?v='.$edited['sha256'].'&download=1')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         Http::assertSent(function ($r) {
-            return !$r->isMultipart() && !$r->hasFile('image')
+            return ! $r->isMultipart()
                 && $r->url() === 'https://api.openai.com/v1/images/generations'
-                && $r['size'] === '1024x1024' && $r['model'] === 'gpt-image-1-mini'
-                && str_contains($r['prompt'], 'Canary Islands desert setting')
-                && str_contains($r['prompt'], 'natural stone platform')
-                && str_contains($r['prompt'], 'contact line y=760')
-                && str_contains($r['prompt'], 'No radio, screen, dashboard');
+                && str_contains($r->body(), '1024x1024') && str_contains($r->body(), 'gpt-image-1-mini')
+                && str_contains($r->body(), 'Gran Canaria')
+                && str_contains($r->body(), 'y=760')
+                && $r['background'] === 'opaque';
         });
+        Http::assertSent(fn ($r) => $r->url() === 'https://api.openai.com/v1/images/generations'
+            && $r['background'] === 'transparent' && str_contains($r->body(), 'stone support'));
         $this->post('/autogenesi/'.$p->id.'/images/0/restore', ['image_id' => $edited['sha256']])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($before, $p->fresh()->images);
         Storage::disk('local')->assertMissing($edited['path']);
@@ -797,9 +860,14 @@ class AutogenesiTest extends TestCase
         $p = $this->import();
         $before = $p->images;
         config(['services.openai.api_key' => 'test-key']);
-        Http::fake(['https://api.openai.com/v1/images/*' => Http::response(['data' => [['b64_json' => base64_encode('<html>error</html>')]]])]);
+        Http::fake([
+            'https://api.openai.com/v1/responses' => Http::response(['status' => 'completed', 'output' => [[
+                'content' => [['type' => 'output_text', 'text' => '{"orientation":"landscape","lean":"upright","tilt_degrees":0,"view":"front"}']],
+            ]]]),
+            'https://api.openai.com/v1/images/*' => Http::response(['data' => [['b64_json' => base64_encode('<html>error</html>')]]]),
+        ]);
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $before[0]['sha256']])->assertRedirect()->assertSessionHasErrors('image_ai');
+        $this->post('/autogenesi/'.$p->id.'/images/0/ai', $this->sceneInput($before[0]['sha256']))->assertRedirect()->assertSessionHasErrors('image_ai');
         $this->assertSame($before, $p->fresh()->images);
         $this->assertCount(3, Storage::disk('local')->allFiles('autogenesi/products'));
     }
@@ -810,7 +878,7 @@ class AutogenesiTest extends TestCase
         $before = $p->images;
         $this->fakeImageEdit();
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->post('/autogenesi/'.$p->id.'/images/1/ai', ['image_id' => $before[1]['sha256']])->assertSessionHasNoErrors();
+        $this->post('/autogenesi/'.$p->id.'/images/1/ai', $this->sceneInput($before[1]['sha256']))->assertSessionHasNoErrors();
         $edited = $p->fresh()->images[1];
         $this->delete('/autogenesi/'.$p->id.'/images/1', ['image_id' => $edited['sha256']])->assertRedirect();
         Storage::disk('local')->assertMissing([$edited['path'], $before[1]['path']]);
@@ -823,7 +891,7 @@ class AutogenesiTest extends TestCase
         $p = $this->import();
         $this->fakeImageEdit();
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $p->images[0]['sha256']])->assertSessionHasNoErrors();
+        $this->post('/autogenesi/'.$p->id.'/images/0/ai', $this->sceneInput($p->images[0]['sha256']))->assertSessionHasNoErrors();
         $this->delete('/autogenesi/'.$p->id)->assertRedirect();
         $this->assertEmpty(Storage::disk('local')->allFiles('autogenesi/products'));
     }
@@ -834,18 +902,18 @@ class AutogenesiTest extends TestCase
         $original = $p->images[0];
         $this->fakeImageEdit();
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $original['sha256']])->assertSessionHasNoErrors();
+        $this->post('/autogenesi/'.$p->id.'/images/0/ai', $this->sceneInput($original['sha256']))->assertSessionHasNoErrors();
         $first = $p->fresh()->images[0];
-        $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $first['sha256']])->assertSessionHasNoErrors();
+        $this->post('/autogenesi/'.$p->id.'/images/0/ai', $this->sceneInput($first['sha256']))->assertSessionHasNoErrors();
         $latest = $p->fresh()->images[0];
         $this->assertSame($original, $latest['original']);
         Storage::disk('local')->assertMissing($first['path']);
         Storage::disk('local')->assertExists([$latest['path'], $original['path']]);
         $this->assertCount(4, Storage::disk('local')->allFiles('autogenesi/products'));
-        Http::assertSentCount(2);
+        Http::assertSentCount(6);
         foreach (Http::recorded() as [$request]) {
-            $this->assertFalse($request->hasFile('image'));
-            $this->assertSame('https://api.openai.com/v1/images/generations', $request->url());
+            $this->assertFalse($request->isMultipart());
+            $this->assertContains($request->url(), ['https://api.openai.com/v1/responses', 'https://api.openai.com/v1/images/generations']);
         }
     }
 
@@ -854,14 +922,17 @@ class AutogenesiTest extends TestCase
         $p = $this->import();
         $before = $p->images;
         $bytes = $this->fakeImageEdit();
-        Http::fake(['https://api.openai.com/v1/images/*' => function () use ($p, $before, $bytes) {
-            $p->update(['images' => [$before[0], $before[2]]]);
-            Storage::disk('local')->delete($before[1]['path']);
+        $stone = $this->fakeSceneStone();
+        Http::fake(['https://api.openai.com/v1/images/*' => function ($r) use ($p, $before, $bytes, $stone) {
+            if ($r['background'] === 'opaque') {
+                $p->update(['images' => [$before[0], $before[2]]]);
+                Storage::disk('local')->delete($before[1]['path']);
+            }
 
-            return Http::response(['data' => [['b64_json' => base64_encode($bytes)]]]);
+            return Http::response(['data' => [['b64_json' => base64_encode($r['background'] === 'transparent' ? $stone : $bytes)]]]);
         }]);
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->post('/autogenesi/'.$p->id.'/images/1/ai', ['image_id' => $before[1]['sha256']])->assertSessionHasErrors('image_ai');
+        $this->post('/autogenesi/'.$p->id.'/images/1/ai', $this->sceneInput($before[1]['sha256']))->assertSessionHasErrors('image_ai');
         $this->assertSame([$before[0], $before[2]], $p->fresh()->images);
         $this->assertCount(2, Storage::disk('local')->allFiles('autogenesi/products'));
     }
@@ -880,8 +951,8 @@ class AutogenesiTest extends TestCase
         $this->assertContains(config('autogenesi.media_base_url').'/autogenesi/catalog/'.$p->source_id.'/'.$image['sha256'].'.png', explode(';', app(AutogenesiExport::class)->rows($p)[0]['Image Src']));
         $this->fakeImageEdit();
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        $this->post('/autogenesi/'.$p->id.'/images/1/ai', ['image_id' => $image['sha256']])->assertSessionHasNoErrors();
-        Http::assertSent(fn ($r) => !$r->hasFile('image') && $r->url() === 'https://api.openai.com/v1/images/generations');
+        $this->post('/autogenesi/'.$p->id.'/images/1/ai', $this->sceneInput($image['sha256']))->assertSessionHasNoErrors();
+        Http::assertSent(fn ($r) => ! $r->isMultipart() && $r->url() === 'https://api.openai.com/v1/images/generations');
         $edited = $p->fresh()->images[1];
         $this->post('/autogenesi/'.$p->id.'/images/1/restore', ['image_id' => $edited['sha256']])->assertSessionHasNoErrors();
         $this->assertSame([600, 300], [$p->fresh()->images[1]['width'], $p->fresh()->images[1]['height']]);
@@ -1134,7 +1205,7 @@ class AutogenesiTest extends TestCase
         $this->patch('/autogenesi/'.$p->id.'/images/layout', ['dashboard_image_id' => $id, 'shopify_file_reference' => 'originale.png'])
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->fakeImageEdit();
-        $this->post('/autogenesi/'.$p->id.'/images/0/ai', ['image_id' => $id])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post('/autogenesi/'.$p->id.'/images/0/ai', $this->sceneInput($id))->assertRedirect()->assertSessionHasNoErrors();
         $edited = \App\Services\AutogenesiImageLayout::dashboard($p->fresh());
         $this->assertTrue($edited['dashboard_selected']);
         $this->assertNotSame($id, $edited['sha256']);

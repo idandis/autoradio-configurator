@@ -6,6 +6,7 @@ use App\Models\ConfiguratorProduct;
 use App\Models\InstallationZone;
 use App\Models\MissingVehicleRequest;
 use App\Models\SharedConfiguration;
+use App\Services\DashboardVariants;
 use App\Services\ItalianCheckout;
 use App\Services\VehicleImageResolver;
 use Illuminate\Http\JsonResponse;
@@ -534,7 +535,7 @@ class ConfiguratorController extends Controller
                     ? $din
                     : null,
                 'image' => $product->image_url,
-                'originalDashboardImages' => $product->meta['original_dashboard_images'] ?? [],
+                'originalDashboardImages' => $this->dashboardImages($product),
                 'variants' => $product->variants
                     ->filter(fn ($variant) => filled($variant->option_value) || $product->variants->count() === 1)
                     ->groupBy(fn ($variant) => mb_strtolower(trim((string) $variant->option_value)))
@@ -549,7 +550,7 @@ class ConfiguratorController extends Controller
                             'shopifyVariantId' => $variant->shopify_variant_id,
                             'price' => (float) $variant->price,
                             'image' => $variant->image_url ?: $product->image_url,
-                            'dashboardVariant' => $this->variantSuffix($variant->option_value ?: $variant->title),
+                            'dashboardVariant' => DashboardVariants::suffix($variant->option_value ?: $variant->title),
                         ])->values();
                         $default = $choices->first();
 
@@ -564,11 +565,20 @@ class ConfiguratorController extends Controller
         })->values();
     }
 
-    private function variantSuffix(?string $title): ?string
+    private function dashboardImages(ConfiguratorProduct $product): array
     {
-        preg_match('/(?:^|[\s_-])([a-z])\s*$/iu', trim((string) $title), $matches);
+        $variants = $product->variants
+            ->map(fn ($variant) => DashboardVariants::suffix($variant->option_value ?: $variant->title))
+            ->filter()
+            ->all();
 
-        return isset($matches[1]) ? mb_strtoupper($matches[1]) : null;
+        $sheetImages = collect($product->meta['product_sheet_images'] ?? [])->keyBy('catalog_url');
+
+        return array_map(function (array $image) use ($variants, $sheetImages) {
+            $image['variant'] = DashboardVariants::fromPhoto($image, $variants, $sheetImages->get($image['url']));
+
+            return $image;
+        }, $product->meta['original_dashboard_images'] ?? []);
     }
 
     private function sharedConfiguration(Request $request): ?array

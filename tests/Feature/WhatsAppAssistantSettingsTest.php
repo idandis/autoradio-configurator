@@ -714,6 +714,13 @@ class WhatsAppAssistantSettingsTest extends TestCase
         foreach (['4core 2G 32G' => 100, '8core 6G 128G' => 300, '8core 8G 256G' => 400] as $option => $price) {
             $product->variants()->create(['title' => $option, 'option_value' => $option, 'price' => $price, 'shopify_variant_id' => (string) $price]);
         }
+        Http::fake(['*/products/vw-up-2017.js' => Http::response([
+            'id' => 987, 'handle' => 'vw-up-2017', 'variants' => [
+                ['id' => 100, 'option1' => '4core 2G 32G', 'available' => true],
+                ['id' => 300, 'option1' => '8core 6G 128G', 'available' => true],
+                ['id' => 400, 'option1' => '8core 8G 256G', 'available' => true],
+            ],
+        ])]);
         ConfiguratorProduct::create(['handle' => 'vw-polo', 'category' => 'screen', 'title' => 'Volkswagen Polo',
             'brand' => 'VOLKSWAGEN', 'model' => 'Polo', 'year_from' => 2010, 'year_to' => 2023, 'price_min' => 300]);
         $zone = InstallationZone::create(['name' => 'Gran Canaria', 'active' => true]);
@@ -741,7 +748,7 @@ class WhatsAppAssistantSettingsTest extends TestCase
         $this->assertSame('Descargar presupuesto PDF', $r->json('document.download_label'));
         $this->get($r->json('document.download_url'))->assertOk()->assertHeader('content-type', 'application/pdf');
         $this->assertDatabaseCount('italian_orders', 0);
-        Http::assertNothingSent();
+        Http::assertSentCount(1);
     }
 
     public function test_quote_with_installation_asks_only_unknown_zone_then_generates_pdf(): void
@@ -753,13 +760,16 @@ class WhatsAppAssistantSettingsTest extends TestCase
         $p = ConfiguratorProduct::create(['handle' => 'installation-quote', 'category' => 'screen', 'title' => 'Audi A4',
             'brand' => 'AUDI', 'model' => 'A4', 'year_from' => 2000, 'year_to' => 2009, 'price_min' => 300]);
         $p->variants()->create(['title' => 'Base', 'price' => 300, 'shopify_variant_id' => '300']);
+        Http::fake(['*/products/installation-quote.js' => Http::response([
+            'id' => 987, 'handle' => 'installation-quote', 'variants' => [['id' => 300, 'option1' => 'Base', 'available' => true]],
+        ])]);
         $this->postJson('/dashboard/whatsapp/preview', ['message' => 'Presupuesto Audi A4 2001 con instalación'])
             ->assertOk()->assertJsonPath('mode', 'quote_choice')->assertJsonPath('text', '¿En qué zona quieres la instalación? Escribe la localidad o el código postal de 5 cifras, por ejemplo Telde o 35200.');
         $r = $this->postJson('/dashboard/whatsapp/preview', ['message' => 'Gran Canaria'])
             ->assertOk()->assertJsonPath('mode', 'quote');
         $this->assertStringContainsString('Total presupuesto: 344,00 €', $r->json('text'));
         $this->assertNotNull($r->json('document'));
-        Http::assertNothingSent();
+        Http::assertSentCount(1);
     }
 
     public function test_price_with_installation_generates_quote_for_selected_variant_without_reasking(): void
@@ -771,6 +781,12 @@ class WhatsAppAssistantSettingsTest extends TestCase
             'brand' => 'MERCEDES', 'model' => 'SL', 'year_from' => 2008, 'year_to' => 2012, 'price_min' => 300]);
         $p->variants()->create(['title' => '8core 6G 64G', 'option_value' => '8core 6G 64G', 'price' => 300, 'shopify_variant_id' => '111']);
         $v = $p->variants()->create(['title' => '8core 8G 128G', 'option_value' => '8core 8G 128G', 'price' => 400, 'shopify_variant_id' => '222']);
+        Http::fake(['*/products/mercedes-sl-2012.js' => Http::response([
+            'id' => 987, 'handle' => 'mercedes-sl-2012', 'variants' => [
+                ['id' => 111, 'option1' => '8core 6G 64G', 'available' => true],
+                ['id' => 222, 'option1' => '8core 8G 128G', 'available' => true],
+            ],
+        ])]);
         Mail::fake();
         foreach ([
             'es' => "Me interesa la 8core/ 8G/ 128G\nCuál seria el precio con instalación?",
@@ -796,7 +812,7 @@ class WhatsAppAssistantSettingsTest extends TestCase
         }
         $this->assertDatabaseCount('italian_orders', 0);
         Mail::assertNothingSent();
-        Http::assertNothingSent();
+        Http::assertSentCount(3);
     }
 
     public function test_stock_followup_uses_supplier_policy_without_ai_or_operator_in_each_language(): void
@@ -1090,6 +1106,12 @@ class WhatsAppAssistantSettingsTest extends TestCase
             'brand' => 'MERCEDES', 'model' => 'SL', 'year_from' => 2001, 'year_to' => 2011, 'price_min' => 457]);
         $p->variants()->create(['title' => 'Linux SL-01-04-A', 'option_value' => 'Linux SL-01-04-A', 'price' => 457, 'shopify_variant_id' => '111']);
         $p->variants()->create(['title' => 'Linux SL-05-11-B', 'option_value' => 'Linux SL-05-11-B', 'price' => 457, 'shopify_variant_id' => '222']);
+        Http::fake(['*/products/mercedes-sl-7.js' => Http::response([
+            'id' => 987, 'handle' => 'mercedes-sl-7', 'variants' => [
+                ['id' => 111, 'option1' => 'Linux SL-01-04-A', 'available' => true],
+                ['id' => 999, 'option1' => 'Linux SL-05-11-B', 'available' => true],
+            ],
+        ])]);
         ConfiguratorProduct::create(['handle' => 'mercedes-sl-9', 'category' => 'screen', 'title' => 'Radio 9” Mercedes SL',
             'brand' => 'MERCEDES', 'model' => 'SL', 'year_from' => 2001, 'year_to' => 2011, 'price_min' => 300]);
         $this->postJson('/dashboard/whatsapp/preview', ['message' => 'Mercedes SL 2010'])->assertOk();
@@ -1103,14 +1125,15 @@ class WhatsAppAssistantSettingsTest extends TestCase
         $download = $this->get($r->json('document.download_url'))->assertOk()->assertHeader('content-type', 'application/pdf');
         $bytes = file_get_contents($download->baseResponse->getFile()->getPathname());
         $this->assertStringStartsWith('%PDF-', $bytes);
-        $this->assertStringContainsString('/cart/222:1?discount=Base', $bytes);
+        $this->assertStringContainsString('/cart/999:1?discount=Base', $bytes);
         $this->assertStringContainsString('Linux SL-05-11-B', $text);
         $this->assertStringNotContainsString('Linux SL-01-04-A', $text);
         $this->assertStringContainsString('457,00 €', $text);
         $this->assertStringContainsString('447,86 €', $text);
-        $this->assertStringContainsString('/cart/222:1?discount=Base', $text);
+        $this->assertStringContainsString('/cart/999:1?discount=Base', $text);
+        $this->assertStringNotContainsString('/cart/222:1', $text);
         $this->assertStringNotContainsString('?', str_replace('?discount=Base', '', $text));
-        Http::assertNothingSent();
+        Http::assertSentCount(1);
     }
 
     public function test_quote_asks_only_variant_then_quotes_the_chosen_version_without_ai(): void
@@ -1120,6 +1143,12 @@ class WhatsAppAssistantSettingsTest extends TestCase
             'brand' => 'AUDI', 'model' => 'A4', 'year_from' => 2000, 'year_to' => 2009, 'price_min' => 300]);
         $p->variants()->create(['title' => '4G 64G', 'option_value' => '4G 64G', 'price' => 300, 'shopify_variant_id' => '333']);
         $p->variants()->create(['title' => '8G 128G', 'option_value' => '8G 128G', 'price' => 600, 'shopify_variant_id' => '444']);
+        Http::fake(['*/products/audi-7-quote.js' => Http::response([
+            'id' => 988, 'handle' => 'audi-7-quote', 'variants' => [
+                ['id' => 333, 'option1' => '4G 64G', 'available' => true],
+                ['id' => 444, 'option1' => '8G 128G', 'available' => true],
+            ],
+        ])]);
         $this->postJson('/dashboard/whatsapp/preview', ['message' => 'Audi A4 2001'])->assertOk();
         $r = $this->postJson('/dashboard/whatsapp/preview', ['message' => 'Vorrei un preventivo per la radio da 7 pollici'])
             ->assertOk()->assertJsonPath('mode', 'quote');
@@ -1129,7 +1158,28 @@ class WhatsAppAssistantSettingsTest extends TestCase
         $this->assertStringContainsString('582,00 €', $r->json('text'));
         $this->assertStringContainsString('/cart/444:1?discount=Pro', $r->json('text'));
         $this->assertDatabaseCount('italian_orders', 0);
-        Http::assertNothingSent();
+        Http::assertSentCount(2);
+    }
+
+    public function test_quote_does_not_include_a_cart_link_for_an_unavailable_shopify_variant(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $p = ConfiguratorProduct::create(['handle' => 'audi-unavailable', 'category' => 'screen', 'title' => 'Radio Audi A4',
+            'brand' => 'AUDI', 'model' => 'A4', 'year_from' => 2000, 'year_to' => 2009, 'price_min' => 300]);
+        $p->variants()->create(['title' => '4G 64G', 'option_value' => '4G 64G', 'price' => 300, 'shopify_variant_id' => '333']);
+        Http::fake(['*/products/audi-unavailable.js' => Http::response([
+            'id' => 988, 'handle' => 'audi-unavailable', 'variants' => [
+                ['id' => 333, 'option1' => '4G 64G', 'available' => false],
+            ],
+        ])]);
+
+        $r = $this->postJson('/dashboard/whatsapp/preview', ['message' => 'Preventivo Audi A4 2001'])
+            ->assertOk()->assertJsonPath('mode', 'quote');
+
+        $this->assertStringNotContainsString('/cart/', $r->json('text'));
+        $download = $this->get($r->json('document.download_url'))->assertOk();
+        $this->assertStringNotContainsString('/cart/', file_get_contents($download->baseResponse->getFile()->getPathname()));
+        Http::assertSentCount(1);
     }
 
     public function test_whatsapp_pdf_uses_configurator_template_translations_and_separate_payment_totals(): void
@@ -1156,6 +1206,9 @@ class WhatsAppAssistantSettingsTest extends TestCase
         $p = ConfiguratorProduct::create(['handle' => 'pdf-radio', 'category' => 'screen', 'title' => 'Radio 7” Audi A4',
             'brand' => 'AUDI', 'model' => 'A4', 'year_from' => 2000, 'year_to' => 2009, 'price_min' => 300]);
         $p->variants()->create(['title' => 'Base', 'option_value' => 'Base', 'price' => 300, 'shopify_variant_id' => '123']);
+        Http::fake(['*/products/pdf-radio.js' => Http::response([
+            'id' => 987, 'handle' => 'pdf-radio', 'variants' => [['id' => 123, 'option1' => 'Base', 'available' => true]],
+        ])]);
         $r = $this->postJson('/dashboard/whatsapp/preview', ['message' => 'Preventivo Audi A4 2001'])
             ->assertOk()->assertJsonPath('mode', 'quote');
         $url = $r->json('document.download_url');
@@ -1167,6 +1220,6 @@ class WhatsAppAssistantSettingsTest extends TestCase
         $this->travel(25)->hours();
         $this->get($url)->assertNotFound();
         $this->travelBack();
-        Http::assertNothingSent();
+        Http::assertSentCount(1);
     }
 }

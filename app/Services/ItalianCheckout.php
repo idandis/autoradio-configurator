@@ -85,7 +85,8 @@ class ItalianCheckout
             'custom_discount.items.*.type' => ['required', Rule::in(['variant', 'product'])],
             'custom_discount.items.*.id' => ['required', 'integer', 'min:1'],
             'custom_discount.items.*.code' => ['required', 'string', 'max:100'],
-            'custom_discount.items.*.value' => ['required', 'integer', 'min:1', 'max:10000'],
+            'custom_discount.items.*.kind' => ['sometimes', Rule::in(['percentage', 'fixed'])],
+            'custom_discount.items.*.value' => ['required', 'integer', 'min:1', 'max:99999999'],
         ])->validate()['custom_discount'] ?? null;
 
         if ($discount && ! $allowCustomAmounts) {
@@ -93,6 +94,11 @@ class ItalianCheckout
         }
         if (($discount['type'] ?? null) === 'percentage' && $discount['value'] > 10000) {
             throw ValidationException::withMessages(['custom_discount' => $es ? 'El porcentaje de descuento no puede superar el 100%.' : 'La percentuale di sconto non può superare il 100%.']);
+        }
+        foreach ($discount['items'] ?? [] as $index => $entry) {
+            if (($entry['kind'] ?? 'percentage') === 'percentage' && $entry['value'] > 10000) {
+                throw ValidationException::withMessages(["custom_discount.items.$index.value" => $es ? 'El porcentaje de descuento no puede superar el 100%.' : 'La percentuale di sconto non può superare il 100%.']);
+            }
         }
 
         return $discount;
@@ -189,10 +195,18 @@ class ItalianCheckout
                     throw ValidationException::withMessages(['custom_discount' => 'Prodotto scontato non valido o duplicato.']);
                 }
                 $seen[$key] = true;
-                foreach ($matches as $line) {
-                    $discount += intdiv($line['total_amount'] * (int) $entry['value'] + 5000, 10000);
+                $value = (int) $entry['value'];
+                if (($entry['kind'] ?? 'percentage') === 'fixed') {
+                    $amount = min(array_sum(array_column($matches, 'total_amount')), $value);
+                    $discount += $amount;
+                    $label = number_format($amount / 100, 2, ',', '.').' €';
+                } else {
+                    foreach ($matches as $line) {
+                        $discount += intdiv($line['total_amount'] * $value + 5000, 10000);
+                    }
+                    $label = number_format($value / 100, 2, ',', '').'%';
                 }
-                $labels[] = $entry['code'].' ('.number_format($entry['value'] / 100, 2, ',', '').'%)';
+                $labels[] = $entry['code'].' ('.$label.')';
             }
             $label = implode(' + ', $labels);
         } elseif ($customDiscount) {

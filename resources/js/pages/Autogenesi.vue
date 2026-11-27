@@ -7,17 +7,19 @@ import SquareImageCropper from '@/components/SquareImageCropper.vue';
 import ImagePainter from '@/components/ImagePainter.vue';
 import ImageCleanupMask from '@/components/ImageCleanupMask.vue';
 import ImageTextBand from '@/components/ImageTextBand.vue';
+import ImageScreenOff from '@/components/ImageScreenOff.vue';
 import ProductSilhouette from '@/components/ProductSilhouette.vue';
 import AutogenesiApiSearch from '@/components/AutogenesiApiSearch.vue';
 
 type Variant = { manual?: boolean; label: string; sku: string; supplier_price: string; currency: string; selling_price: string | null; pricing?: { markup: string; customs_estimate: string } };
 type Product = { processing_epoch?: string; vehicle_groups?: { brand: string; model: string; year_from: number; year_to: number }[]; id: number; title: string; body_html: string; status: string; brand: string; model: string; year_from: number; year_to: number; source_url: string; variants: Variant[]; images: { id: string; ai_edited: boolean; image_reframed?: boolean; resolution_upscaled?: boolean; dashboard_selected: boolean; shopify_file_reference: string; ai_generated: boolean; web_sources: string[]; manually_cropped: boolean; local_only: boolean; url: string; source_url: string | null; role: string; width: number; height: number }[]; metadata: { variant_acquisition?: { complete: boolean; detected: number; captured: number; skipped: string[] } | null; additional_source_urls?: string[]; vehicle_compatibilities?: { brand: string; model: string; year_from: number; year_to: number }[]; configurator_import?: { product_id: number; imported_at: string }; seller?: string; source_title?: string; warnings?: string[]; captured_at?: string; description_source?: { text: string; specifications: { name: string; value: string }[]; images: unknown[] }; description_notes?: string[]; description_generation?: { generated_at: string } } };
 type Candidate = { title: string; source_url: string; price_text?: string; verified?: boolean };
+type SupplierCandidate = { title: string; url: string; image_url: string | null };
 type Search = { query: string; origin: string; url: string; mode?: 'links' | 'best_price'; selected?: Candidate | null; inspected_count?: number; vehicle: { brand: string; model: string; year_from: number; year_to: number }; candidates: Candidate[] };
 type BatchItem = { id: number; query: string; status: string; source_url: string | null; product_id: number | null; error: string | null };
 type Batch = { id: number; engine?: 'api' | 'browser'; status: string; total: number; items: BatchItem[] };
 type Detection = { mode?: 'year' | 'brand'; checked_count?: number; brand?: string; year_from?: number; year_to?: number; year: number | null; complete?: boolean; target?: number; researched_at: string; compared_at: string; notes: string; import_list: string; counts: { catalog: number; draft: number; missing: number }; sources: string[]; cars: { brand: string; model: string; year_from?: number; year_to?: number; missing_ranges?: number[][]; camera_only?: boolean; cameras_present?: boolean; market: string; rank: number | null; units: number | null; evidence: string; source_url: string; status: 'catalog' | 'draft' | 'missing' }[] };
-const props = defineProps<{ errors?: { export?: string; shopify_ids?: string }; shopifyIdSync?: { status: string; total: number; checked: number; products: number; variants: number; missing: number; unmatched: number; errors: number } | null; reimportImagesResult?: string | null; catalogEdit?: boolean; catalogRadio?: boolean; catalogCategory?: string; products: Product[]; local: boolean; apiConnection?: { connected: boolean; expires_at: number | null } | null; workerError?: string | null; detection?: Detection | null; detectionMaxYear: number; search?: Search | null; directImport?: { source_url: string } | null; batches: Batch[] }>();
+const props = defineProps<{ errors?: { export?: string; shopify_ids?: string }; shopifyIdSync?: { status: string; total: number; checked: number; products: number; variants: number; missing: number; unmatched: number; errors: number } | null; reimportImagesResult?: string | null; yearRangeChanged?: { year_from: number; year_to: number } | null; autogenesiCandidates?: SupplierCandidate[]; catalogEdit?: boolean; catalogRadio?: boolean; catalogCategory?: string; products: Product[]; local: boolean; apiConnection?: { connected: boolean; expires_at: number | null } | null; workerError?: string | null; detection?: Detection | null; detectionMaxYear: number; search?: Search | null; directImport?: { source_url: string } | null; batches: Batch[] }>();
 const shopifySyncForm = useForm({});
 const syncShopifyIds = () => shopifySyncForm.post('/autogenesi/sync-shopify-ids', { preserveScroll: true });
 const sheetUrl = (id: number) => props.catalogEdit ? `/imported-products/${id}/sheet` : `/autogenesi/${id}`;
@@ -119,11 +121,20 @@ const applyAutomaticScene = (mask: File) => {
 };
 const layout = useForm({});
 const dashboard = useForm({});
+const accessories = useForm({});
 const generateDashboard = () => {
-    if (!selected.value || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing.value) return;
+    if (!selected.value || accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing.value) return;
     dashboard.post(`${sheetUrl(selected.value.id)}/dashboard-image`, { headers: sheetHeaders(), preserveScroll: true });
 };
+const createAccessories = () => {
+    if (!selected.value || accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing.value) return;
+    accessories.post(`${sheetUrl(selected.value.id)}/standard-accessories`, { headers: sheetHeaders(), preserveScroll: true });
+};
 const uploading = useForm({ photos: [] as File[], role: 'prodotto' });
+const composing = useForm({ photos: [] as File[], role: 'prodotto' });
+const compositionIds = ref<string[]>([]);
+const composingBusy = ref(false);
+let compositionRequest: AbortController | null = null;
 const uploadKey = ref(0);
 const loadPhotos = (event: Event) => {
     uploading.clearErrors();
@@ -178,7 +189,7 @@ const startCrop = (index: number, id: string, url: string) => {
     cropTarget.value = { index, id, url };
 };
 const paintTarget = ref<{ index: number; id: string; url: string } | null>(null);
-const painting = useForm({ image_id: '', photo: null as File | null });
+const painting = useForm({ image_id: '', photo: null as File | null, square: false });
 const cleanup = useForm({ image_id: '', mask: null as File | null, strength: 12 });
 const applyCleanup = ({ mask, strength }: { mask: File; strength: number }) => {
     if (!selected.value || !paintTarget.value || cleanup.processing) return;
@@ -193,8 +204,8 @@ const applyAiCleanup = (mask: File) => {
         headers: sheetHeaders(), forceFormData: true, preserveScroll: true, onSuccess: () => { paintTarget.value = null; },
     });
 };
-const paintMode = ref<'paint' | 'text' | 'cover' | 'enhance'>('paint');
-const startPaint = (index: number, id: string, url: string, mode: 'paint' | 'text' | 'cover' | 'enhance' = 'paint') => {
+const paintMode = ref<'paint' | 'text' | 'cover' | 'enhance' | 'screen_off'>('paint');
+const startPaint = (index: number, id: string, url: string, mode: 'paint' | 'text' | 'cover' | 'enhance' | 'screen_off' = 'paint') => {
     paintMode.value = mode;
     painting.clearErrors(); cleanup.clearErrors();
     paintTarget.value = { index, id, url };
@@ -203,8 +214,17 @@ const applyPaint = (file: File) => {
     if (!selected.value || !paintTarget.value || painting.processing) return;
     painting.image_id = paintTarget.value.id;
     painting.photo = file;
+    painting.square = false;
     painting.post(`${sheetUrl(selected.value.id)}/images/${paintTarget.value.index}/paint`, { headers: sheetHeaders(), forceFormData: true, preserveScroll: true,
         onSuccess: () => { paintTarget.value = null; painting.reset(); } });
+};
+const applyColoredScene = (file: File) => {
+    if (!selected.value || !sceneTarget.value || painting.processing || imageAi.processing) return;
+    painting.image_id = imageAi.image_id;
+    painting.photo = file;
+    painting.square = true;
+    painting.post(`${sheetUrl(selected.value.id)}/images/${sceneTarget.value.index}/paint`, { headers: sheetHeaders(), forceFormData: true, preserveScroll: true,
+        onSuccess: () => { sceneTarget.value = null; painting.reset(); } });
 };
 const applyCrop = (rect: { x: number; y: number; size: number; width: number; height: number }) => {
     if (!selected.value || !cropTarget.value) return;
@@ -260,6 +280,61 @@ const deleteProduct = (p: Product) => {
 };
 const selectedId = ref<number | null>(props.catalogEdit ? props.products[0]?.id ?? null : null);
 const selected = computed(() => props.products.find(p => p.id === selectedId.value));
+const compositionImages = computed(() => (selected.value?.images ?? []).filter(image => compositionIds.value.includes(image.id)));
+const toggleCompositionImage = (id: string) => {
+    compositionIds.value = compositionIds.value.includes(id) ? compositionIds.value.filter(value => value !== id) : [...compositionIds.value, id];
+    composing.clearErrors();
+};
+const createComposition = async () => {
+    const product = selected.value;
+    const images = compositionImages.value;
+    if (!product || composingBusy.value || images.length < 2 || images.length > 10) return;
+    composingBusy.value = true;
+    composing.clearErrors();
+    const request = new AbortController();
+    compositionRequest = request;
+    try {
+        const rows = Math.ceil(images.length / 2);
+        const cell = Math.min(600, Math.floor(1600 / rows));
+        const canvas = document.createElement('canvas');
+        canvas.width = cell * 2;
+        canvas.height = cell * rows;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Impossibile creare la composizione.');
+        ctx.fillStyle = '#121212';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        for (const [position, image] of images.entries()) {
+            const response = await fetch(image.url, { credentials: 'same-origin', signal: request.signal });
+            if (!response.ok) throw new Error(`Foto ${position + 1} non leggibile.`);
+            const bitmap = await createImageBitmap(await response.blob());
+            try {
+                const scale = Math.min((cell - 24) / bitmap.width, (cell - 24) / bitmap.height);
+                const width = bitmap.width * scale;
+                const height = bitmap.height * scale;
+                const column = images.length % 2 && position === images.length - 1 ? 0.5 : position % 2;
+                ctx.drawImage(bitmap, column * cell + (cell - width) / 2, Math.floor(position / 2) * cell + (cell - height) / 2, width, height);
+            } finally { bitmap.close(); }
+        }
+        if (request.signal.aborted || selected.value?.id !== product.id) return;
+        const encode = (type: string, quality?: number) => new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Immagine non generata.')), type, quality));
+        let blob = await encode('image/png');
+        if (blob.size > 8 * 1024 * 1024) blob = await encode('image/webp', 0.94);
+        if (blob.size > 8 * 1024 * 1024) throw new Error('Composizione superiore a 8 MB: seleziona meno foto.');
+        if (request.signal.aborted || selected.value?.id !== product.id) return;
+        composing.photos = [new File([blob], `composizione-${product.id}-${Date.now()}.${blob.type === 'image/png' ? 'png' : 'webp'}`, { type: blob.type })];
+        compositionRequest = null;
+        composing.post(`${sheetUrl(product.id)}/images`, { headers: sheetHeaders(), forceFormData: true, preserveScroll: true,
+            onSuccess: () => { compositionIds.value = []; },
+            onFinish: () => { composingBusy.value = false; composing.reset('photos'); },
+        });
+    } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) composing.setError('photos', error instanceof Error ? error.message : 'Composizione non riuscita.');
+        composingBusy.value = false;
+    } finally {
+        if (compositionRequest === request) { compositionRequest = null; composingBusy.value = false; }
+    }
+};
+onUnmounted(() => compositionRequest?.abort());
 const dashboardQuery = computed(() => {
     const p = selected.value;
     if (!p) return '';
@@ -272,6 +347,12 @@ const automatic = props.search?.mode === 'best_price' && props.search.selected ?
 const importing = useForm({ source_url: props.directImport?.source_url ?? automatic?.selected?.source_url ?? '', brand: automatic?.vehicle.brand ?? '', model: automatic?.vehicle.model ?? '', year_from: (automatic?.vehicle.year_from ?? '') as number | string, year_to: (automatic?.vehicle.year_to ?? '') as number | string });
 const editing = useForm({ title: '', body_html: '', source_url: '', additional_source_urls: [] as string[], vehicles: [] as { brand: string; model: string; year_from: number; year_to: number }[], variants: [] as { sku: string; label: string; supplier_price: string; selling_price: string | null }[] });
 const editingSourceUrl = ref(false);
+const findingNewLink = useForm({});
+const findNewLink = () => {
+    if (!selected.value || findingNewLink.processing) return;
+    findingNewLink.clearErrors();
+    findingNewLink.post(`/imported-products/${selected.value.id}/find-with-autogenesi`, { preserveScroll: true });
+};
 const toggleSourceUrl = () => {
     editingSourceUrl.value = !editingSourceUrl.value;
     if (!editingSourceUrl.value) editing.source_url = selected.value?.source_url ?? '';
@@ -323,7 +404,7 @@ const open = (p: Product, preserveEdits = false) => {
     const baseline = editingBase;
     costEpoch++; costTimers.forEach(clearTimeout); costTimers.clear(); costQuotes.value = {};
     if (selectedId.value !== p.id || !preserveEdits) sortedPrices.value = {};
-    if (selectedId.value !== p.id) { showAddVariant.value = false; addingVariant.reset(); addingVariant.clearErrors(); uploading.reset(); uploading.clearErrors(); uploadKey.value++; }
+    if (selectedId.value !== p.id) { compositionRequest?.abort(); composing.cancel(); composingBusy.value = false; compositionIds.value = []; composing.clearErrors(); showAddVariant.value = false; addingVariant.reset(); addingVariant.clearErrors(); uploading.reset(); uploading.clearErrors(); uploadKey.value++; }
     if (selectedId.value !== p.id || !preserveEdits) editingSourceUrl.value = false;
     selectedId.value = p.id;
     removingVariant.clearErrors();
@@ -455,8 +536,10 @@ const interruptSheet = async () => {
     const product = selected.value;
     sheetStopping.value = true; sheetStopMessage.value = ''; sheetStopError.value = '';
     descriptionRequest?.abort();
+    compositionRequest?.abort();
     router.cancelAll();
-    for (const form of [editing, imageAi, layout, dashboard, uploading, recreating, reimporting, cropping, painting, cleanup, addingVariant, removingVariant, catalogImport]) { form.cancel(); form.clearErrors(); }
+    for (const form of [editing, imageAi, layout, dashboard, accessories, uploading, composing, recreating, reimporting, cropping, painting, cleanup, addingVariant, removingVariant, catalogImport]) { form.cancel(); form.clearErrors(); }
+    composingBusy.value = false;
     removing.value = false; sceneTarget.value = null; cropTarget.value = null; paintTarget.value = null;
     costEpoch++; costTimers.forEach(clearTimeout); costTimers.clear(); costQuotes.value = {};
     try {
@@ -631,6 +714,7 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
         <section v-if="selected" id="autogenesi-review" class="space-y-5 rounded-xl border bg-card p-5">
             <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-semibold">{{ catalogEdit ? 'Scheda prodotto' : 'Verifica bozza' }} #{{ selected.id }}</h2><button type="button" :disabled="recreatingVariants || editing.processing || addingVariant.processing || removingVariant.processing || recreating.processing || reimporting.processing || imageAi.processing || dashboard.processing || layout.processing || uploading.processing || cropping.processing || painting.processing || cleanup.processing || removing || sheetStopping || !vehicleValid || Object.values(costQuotes).some(q => q.busy)" class="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" @click="save">{{ editing.processing ? 'Salvataggio…' : 'Salva scheda prodotto' }}</button><button type="button" :disabled="sheetStopping" class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50" @click="interruptSheet">{{ sheetStopping ? 'Interruzione in corso…' : 'Interrompi elaborazioni' }}</button><a :href="selected.source_url" class="text-sm text-blue-600 underline" rel="noreferrer">Verifica sul sito originale</a></div>
             <p class="text-xs text-muted-foreground">Salva scheda prodotto conserva titolo, descrizione, compatibilità, link e varianti. Le azioni sulle foto si salvano subito.</p>
+            <p v-if="catalogEdit && yearRangeChanged" role="alert" class="rounded-lg border border-amber-500 bg-amber-500/10 p-3 text-sm text-amber-300">Range anni modificato: {{ yearRangeChanged.year_from }}–{{ yearRangeChanged.year_to }}.</p>
             <p v-if="editing.recentlySuccessful" role="status" class="text-sm text-emerald-500">Scheda prodotto salvata.</p>
             <p v-for="(error, key) in editing.errors" :key="key" role="alert" class="text-sm text-red-500">{{ error }}</p>
             <p v-if="sheetStopMessage" role="status" class="text-sm text-emerald-500">{{ sheetStopMessage }}</p><p v-if="sheetStopError" role="alert" class="text-sm text-red-500">{{ sheetStopError }}</p>
@@ -641,7 +725,15 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
                 <details v-if="selected.metadata.variant_acquisition?.skipped.length" class="text-sm"><summary class="cursor-pointer">Varianti non acquisite</summary><ul class="mt-2 list-disc pl-5"><li v-for="label in selected.metadata.variant_acquisition.skipped" :key="label">{{ label }}</li></ul></details>
             </section>
             <p v-if="!catalogEdit" class="text-sm text-muted-foreground">{{ selected.metadata.seller || 'Venditore da verificare' }} · {{ selected.metadata.captured_at }}</p>
-            <div class="flex flex-wrap items-center gap-3"><a v-if="selected.source_url" :href="selected.source_url" target="_blank" rel="noopener noreferrer" class="break-all text-sm text-blue-600 underline underline-offset-2">{{ selected.source_url }} ↗</a><button v-if="local && catalogEdit" type="button" class="rounded border px-3 py-2 text-sm" @click="toggleSourceUrl">{{ editingSourceUrl ? 'Annulla modifica link' : 'Cambia link prodotto' }}</button></div>
+            <div class="flex flex-wrap items-center gap-3"><a v-if="selected.source_url" :href="selected.source_url" target="_blank" rel="noopener noreferrer" class="break-all text-sm text-blue-600 underline underline-offset-2">{{ selected.source_url }} ↗</a><button v-if="local && catalogEdit" type="button" class="rounded border px-3 py-2 text-sm" @click="toggleSourceUrl">{{ editingSourceUrl ? 'Annulla modifica link' : 'Cambia link prodotto' }}</button><button v-if="local && catalogEdit && catalogRadio" type="button" :disabled="findingNewLink.processing || editing.processing || sheetStopping" class="rounded border border-sky-500 bg-sky-500/10 px-3 py-2 text-sm text-sky-300 disabled:opacity-50" @click="findNewLink">{{ findingNewLink.processing ? 'Ricerca in corso…' : 'Cerca nuovo link' }}</button></div>
+            <p v-if="findingNewLink.errors.autogenesi" role="alert" class="text-sm text-red-500">{{ findingNewLink.errors.autogenesi }}</p>
+            <section v-if="catalogEdit && autogenesiCandidates?.length" class="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
+                <h3 class="mb-3 text-sm font-semibold">Primi {{ autogenesiCandidates.length }} risultati esaminati</h3>
+                <ol class="space-y-3"><li v-for="(candidate, i) in autogenesiCandidates" :key="candidate.url" class="flex gap-3 border-t pt-3 text-sm">
+                    <img v-if="candidate.image_url" :src="candidate.image_url" alt="Foto variante AliExpress" class="h-20 w-20 shrink-0 rounded object-contain" />
+                    <div><p>{{ i + 1 }}. {{ candidate.title }}</p><p v-if="!candidate.image_url" class="text-amber-500">Foto variante non disponibile</p><a :href="candidate.url" target="_blank" rel="noopener noreferrer" class="break-all text-blue-500 underline">{{ candidate.url }} ↗</a></div>
+                </li></ol>
+            </section>
             <label v-if="editingSourceUrl" class="block text-sm font-medium">Nuovo link prodotto<input v-model="editing.source_url" type="url" required maxlength="2048" placeholder="https://es.aliexpress.com/item/…html" class="mt-2 w-full rounded border bg-background px-3 py-2" /><span class="mt-1 block text-xs text-muted-foreground">Premi «Salva scheda prodotto» per applicare il nuovo link.</span></label>
             <form class="space-y-3 rounded-lg border p-4" @submit.prevent="save">
                 <h3 class="text-sm font-semibold">Altri link del prodotto</h3>
@@ -678,18 +770,32 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
                 <p v-for="(error, key) in uploading.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
             </form>
             <div v-if="local" class="space-y-2">
-                <button type="button" :disabled="dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing" class="rounded border px-3 py-2 text-sm disabled:opacity-50" @click="generateDashboard">{{ dashboard.processing ? 'Ricerca foto cruscotto in corso…' : 'Trova foto cruscotto originale' }}</button>
+                <div class="flex flex-wrap gap-3">
+                    <button type="button" :disabled="accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing" class="rounded border px-3 py-2 text-sm disabled:opacity-50" @click="generateDashboard">{{ dashboard.processing ? 'Ricerca foto cruscotto in corso…' : 'Trova foto cruscotto originale' }}</button>
+                    <button type="button" :disabled="accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing" class="rounded border px-3 py-2 text-sm disabled:opacity-50" @click="createAccessories">{{ accessories.processing ? 'Creazione accessori…' : 'Crea accessori' }}</button>
+                </div>
                 <p class="text-xs text-muted-foreground">Ricerca: {{ dashboardQuery }} · Importa una foto reale trovata online, da verificare.</p>
+                <p class="text-xs text-muted-foreground">Dieci accessori illustrativi: cablaggi RCA e alimentazione, cavi USB, antenne GPS e 4G, microfono e adattatore antenna. Verifica la dotazione effettiva del prodotto.</p>
                 <p v-if="dashboard.wasSuccessful" role="status" class="text-sm text-emerald-500">Foto reale del cruscotto aggiunta alle immagini. Verifica modello e fonte.</p>
+                <p v-if="accessories.wasSuccessful" role="status" class="text-sm text-emerald-500">Foto illustrativa degli accessori aggiunta.</p>
                 <p v-for="(error, key) in dashboard.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
+                <p v-for="(error, key) in accessories.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
             </div>
             <p v-for="(error, key) in layout.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
             <p class="text-xs text-muted-foreground">La prima immagine è la foto principale. Usa Prima / Dopo per riordinarle; i flag Cruscotto originale scelgono le foto per il metafield e il configuratore.</p>
+            <div v-if="local && selected.images.length > 1" class="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+                <button type="button" :disabled="compositionImages.length < 2 || compositionImages.length > 10 || composingBusy || uploading.processing || removing" class="rounded border border-emerald-500 bg-emerald-500/10 px-3 py-2 font-medium disabled:opacity-50" @click="createComposition">{{ composingBusy ? 'Creazione composizione…' : 'Crea composizione' }}</button>
+                <span>{{ compositionImages.length }} foto selezionate · 2 per riga · sfondo #121212 · massimo 10</span>
+                <button v-if="compositionIds.length" type="button" :disabled="composingBusy" class="underline disabled:opacity-50" @click="compositionIds = []">Azzera selezione</button>
+                <p v-if="composing.errors.photos" role="alert" class="w-full text-red-600">{{ composing.errors.photos }}</p>
+                <p v-if="composing.wasSuccessful" role="status" class="w-full text-emerald-600">Composizione aggiunta alla galleria.</p>
+            </div>
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <figure v-for="(image, i) in selected.images" :key="image.id" class="rounded-lg border p-3">
                     <img :src="image.url" :alt="`Foto ${i + 1} — ${selected.title}`" @load="image.width = ($event.target as HTMLImageElement).naturalWidth; image.height = ($event.target as HTMLImageElement).naturalHeight" class="h-auto w-full rounded" />
                     <figcaption class="mt-2 space-y-3 text-xs">
                         <p>Foto {{ i + 1 }} · {{ image.width }}×{{ image.height }}<br />{{ imageRole(image.role) }}<span v-if="image.ai_generated" class="ml-2 font-medium text-violet-700">Generata con AI · da verificare</span><span v-else-if="image.ai_edited" class="ml-2 font-medium text-violet-700">Modificata con AI</span><span v-if="image.resolution_upscaled" class="ml-2 font-medium text-emerald-600">Risoluzione aumentata</span><span v-else-if="image.image_reframed" class="ml-2 font-medium text-emerald-600">Impaginata senza AI</span></p>
+                        <label v-if="local" class="flex items-center gap-2"><input type="checkbox" :checked="compositionIds.includes(image.id)" :disabled="composingBusy" @change="toggleCompositionImage(image.id)" />Seleziona per composizione</label>
                         <details v-if="image.web_sources?.length"><summary>Fonti cruscotto</summary><a v-for="url in image.web_sources" :key="url" :href="url" target="_blank" rel="noopener noreferrer" class="block break-all underline">{{ url }}</a></details>
                         <div class="flex flex-wrap gap-2">
                             <button type="button" :disabled="i === 0 || layout.processing || dashboard.processing || imageAi.processing || cropping.processing || uploading.processing || removing" class="rounded border px-2 py-1 disabled:opacity-50" @click="moveImage(i, -1)">← Prima</button>
@@ -705,6 +811,7 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
                             <button v-if="local" type="button" :disabled="Math.max(image.width, image.height) >= 2048 || removing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing" title="Raddoppia i pixel fino a 2048 sul lato più lungo; non recupera dettagli assenti nell’originale" class="rounded border px-2 py-1 disabled:opacity-50" @click="editImage(i, image.id, 'upscale')">{{ imageAi.processing && imageAi.image_id === image.id && imageAction === 'upscale' ? 'Aumento risoluzione…' : 'Aumenta risoluzione' }}</button>
                             <label v-if="local && Math.max(image.width, image.height) < 2048" class="flex items-center gap-2">Nitidezza <input type="range" min="0" max="100" step="5" :value="sharpness[image.id] ?? 35" :disabled="imageAi.processing" @input="sharpness[image.id] = Number(($event.target as HTMLInputElement).value)" /><span>{{ sharpness[image.id] ?? 35 }}%</span></label>
                             <button v-if="local" type="button" :disabled="removing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing" class="rounded border px-2 py-1 disabled:opacity-50" @click="startPaint(i, image.id, image.url)">Paint</button>
+                            <button v-if="local" type="button" :disabled="removing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing" class="rounded border px-2 py-1 disabled:opacity-50" @click="startPaint(i, image.id, image.url, 'screen_off')">Oscura schermo</button>
                             <button v-if="local" type="button" :disabled="removing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing" class="rounded border px-2 py-1 disabled:opacity-50" @click="startPaint(i, image.id, image.url, 'text')">TESTO</button>
                             <button v-if="local" type="button" :disabled="removing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing" class="rounded border px-2 py-1 disabled:opacity-50" @click="editImage(i, image.id, 'white')">{{ imageAi.processing && imageAi.image_id === image.id && imageAction === 'white' ? 'Ricreazione accessori…' : 'Ricrea accessori' }}</button>
                             <button type="button" class="rounded border border-red-200 px-2 py-1 text-red-600 disabled:opacity-50" :disabled="removing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing" @click="removeImage(i, image.id)">Rimuovi</button>
@@ -750,10 +857,11 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
             <div v-if="!catalogEdit" class="flex flex-wrap gap-3 border-t pt-4"><a :href="`/autogenesi/${selected.id}/export`" class="rounded-lg border px-4 py-2 text-sm font-medium">Scarica Excel · formato modello</a></div>
             <p v-if="!catalogEdit" class="text-xs text-muted-foreground">Unico formato Excel con le colonne del modello, stato Active. Il link del fornitore resta nel database. Il file contiene soltanto il foglio Products. Gli URL immagini puntano alla produzione Aruba: trasferisci prima le foto con FileZilla e verifica gli indirizzi, poi importa l’Excel in Shopify.</p>
         </section>
-        <ProductSilhouette v-if="sceneTarget" :src="sceneTarget.url" :busy="imageAi.processing" :error="Object.values(imageAi.errors).join(' ')" @cancel="sceneTarget = null" @save="applyScene" @automatic="applyAutomaticScene" />
+        <ProductSilhouette v-if="sceneTarget" :src="sceneTarget.url" :busy="imageAi.processing || painting.processing" :error="Object.values(imageAi.errors).join(' ') || Object.values(painting.errors).join(' ')" @cancel="sceneTarget = null" @save="applyScene" @automatic="applyAutomaticScene" @colored="applyColoredScene" @interrupt="interruptSheet" />
         <ImageTextBand v-if="paintTarget && paintMode === 'text'" :src="paintTarget.url" :busy="painting.processing" :error="Object.values(painting.errors).join(' ')" @cancel="paintTarget = null" @save="applyPaint" />
-        <ImageCleanupMask v-if="paintTarget && (paintMode === 'cover' || paintMode === 'enhance')" :enhance="paintMode === 'enhance'" :src="paintTarget.url" :busy="cleanup.processing || imageAi.processing" :error="Object.values(cleanup.errors).join(' ') || Object.values(imageAi.errors).join(' ')" @cancel="paintTarget = null" @save="applyCleanup" @ai="applyAiCleanup" />
+        <ImageCleanupMask v-if="paintTarget && (paintMode === 'cover' || paintMode === 'enhance')" :enhance="paintMode === 'enhance'" :src="paintTarget.url" :busy="cleanup.processing || imageAi.processing" :error="Object.values(cleanup.errors).join(' ') || Object.values(imageAi.errors).join(' ')" @cancel="paintTarget = null" @interrupt="interruptSheet" @save="applyCleanup" @ai="applyAiCleanup" />
         <ImagePainter v-if="paintTarget && paintMode === 'paint'" :src="paintTarget.url" :busy="painting.processing" :error="Object.values(painting.errors).join(' ')" @cancel="paintTarget = null" @save="applyPaint" />
+        <ImageScreenOff v-if="paintTarget && paintMode === 'screen_off'" :src="paintTarget.url" :busy="painting.processing" :error="Object.values(painting.errors).join(' ')" @cancel="paintTarget = null" @save="applyPaint" />
         <SquareImageCropper v-if="cropTarget" :src="cropTarget.url" :busy="cropping.processing" :error="Object.values(cropping.errors).join(' ')" @cancel="cropTarget = null" @save="applyCrop" />
     </div>
 </template>

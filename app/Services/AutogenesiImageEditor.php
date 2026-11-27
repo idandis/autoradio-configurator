@@ -49,41 +49,47 @@ class AutogenesiImageEditor
         }
         if ($mode === 'dashboard_clean' && !$mask) throw new RuntimeException('Seleziona le zone da ricostruire.');
         $reference = $mode === 'dashboard_clean' ? app(AutogenesiReferenceInpaint::class)->prepare($path, $mask->getRealPath()) : null;
+        $scene = null;
         if ($mode === 'scene') {
-            $prompt = 'Create a photorealistic premium studio product-photography SET ONLY, with no product. Canary Islands desert setting: sand dunes, full sun, clear blue sky, editorial style. One broad natural stone platform in the foreground, with a flat horizontal top surface facing the camera. Square 1024x1024 full-bleed image. CRITICAL COMPOSITION: the platform spans almost the full image width, its flat top supports an object at horizontal center x=512, contact line y=760 pixels (74 percent from the top); stone top surface extends behind and in front of that contact line, with the front edge below y=800. Keep the central area above the platform clear for later compositing of the real product. Realistic warm stone texture and daylight. No radio, screen, dashboard, vehicle, accessories, other props, people, writing, lettering, logos or watermarks anywhere. Do not generate the product or its silhouette.';
+            if (!$points && !$mask) throw new RuntimeException('Seleziona il contorno della pantalla.');
             if ($points) {
                 foreach ($points as $point) {
                     if (!array_is_list($point) || count($point) !== 2 || $point[0] < 0 || $point[1] < 0 || $point[0] >= $info[0] || $point[1] >= $info[1]) throw new RuntimeException('Contorno non valido.');
                 }
             }
+            $scene = app(AutogenesiSceneComposite::class)->prepare($path, $points, $mask?->getRealPath());
         }
         $accessoryReference = $mode === 'white' ? $this->accessoryReference($path) : null;
-        $stream = in_array($mode, ['scene', 'dashboard_clean'], true) ? null : fopen($accessoryReference ?? $path, 'rb');
-        set_time_limit(300);
-        try {
-            $request = Http::withToken(config('services.openai.api_key'))->acceptJson()->connectTimeout(15)->timeout(240);
-            if ($reference) $request->attach('image', $reference['reference'], 'original-square.png', ['Content-Type' => 'image/png'])
-                ->attach('mask', $reference['mask'], 'selection.png', ['Content-Type' => 'image/png']);
-            elseif ($mode !== 'scene') $request->attach('image', $stream, $mode === 'white' ? 'accessories.png' : basename($path), ['Content-Type' => $mode === 'white' ? 'image/png' : $info['mime']]);
-            $data = $request->post('https://api.openai.com/v1/images/'.($mode === 'scene' ? 'generations' : 'edits'), [
-                'model' => config('services.openai.image_model', 'gpt-image-1-mini'), 'prompt' => $prompt,
-                'size' => '1024x1024', 'quality' => 'high', 'output_format' => 'png', 'n' => 1,
-            ])->throw()->json();
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
+        if ($scene) {
+            set_time_limit(720);
+            $generated = app(AutogenesiSceneGenerator::class)->generate($scene);
+            $bytes = $generated['bytes'];
+            $prompt = $generated['prompt'];
+        } else {
+            $stream = $reference ? null : fopen($accessoryReference ?? $path, 'rb');
+            set_time_limit(300);
+            try {
+                $request = Http::withToken(config('services.openai.api_key'))->acceptJson()->connectTimeout(15)->timeout(240);
+                if ($reference) $request->attach('image', $reference['reference'], 'original-square.png', ['Content-Type' => 'image/png'])
+                    ->attach('mask', $reference['mask'], 'selection.png', ['Content-Type' => 'image/png']);
+                else $request->attach('image', $stream, $mode === 'white' ? 'accessories.png' : basename($path), ['Content-Type' => $mode === 'white' ? 'image/png' : $info['mime']]);
+                $data = $request->post('https://api.openai.com/v1/images/edits', [
+                    'model' => config('services.openai.image_model', 'gpt-image-1-mini'), 'prompt' => $prompt,
+                    'size' => '1024x1024', 'quality' => 'high', 'output_format' => 'png', 'n' => 1,
+                ])->throw()->json();
+            } finally {
+                if (is_resource($stream)) fclose($stream);
+                if ($accessoryReference) @unlink($accessoryReference);
             }
-            if ($accessoryReference) @unlink($accessoryReference);
+            app(ProductSheetProcessing::class)->check();
+            $encoded = data_get($data, 'data.0.b64_json');
+            $bytes = is_string($encoded) && strlen($encoded) <= 24 * 1024 * 1024 ? base64_decode($encoded, true) : false;
+            $result = $bytes && strlen($bytes) <= 16 * 1024 * 1024 ? @getimagesizefromstring($bytes) : false;
+            if (!$result || $result['mime'] !== 'image/png' || $result[0] !== 1024 || $result[1] !== 1024) {
+                throw new RuntimeException('Il servizio AI non ha restituito una foto quadrata valida.');
+            }
+            if ($reference) $bytes = app(AutogenesiReferenceInpaint::class)->merge($reference['reference'], $reference['mask'], $bytes);
         }
-        app(ProductSheetProcessing::class)->check();
-        $encoded = data_get($data, 'data.0.b64_json');
-        $bytes = is_string($encoded) && strlen($encoded) <= 24 * 1024 * 1024 ? base64_decode($encoded, true) : false;
-        $result = $bytes && strlen($bytes) <= 16 * 1024 * 1024 ? @getimagesizefromstring($bytes) : false;
-        if (! $result || $result['mime'] !== 'image/png' || $result[0] !== 1024 || $result[1] !== 1024) {
-            throw new RuntimeException('Il servizio AI non ha restituito una foto quadrata valida.');
-        }
-        if ($reference) $bytes = app(AutogenesiReferenceInpaint::class)->merge($reference['reference'], $reference['mask'], $bytes);
-        if ($mode === 'scene') $bytes = app(AutogenesiSceneComposite::class)->compose($path, $bytes, $points, $mask?->getRealPath());
         $target = 'autogenesi/products/'.$product->source_id.'/ai-'.Str::uuid().'.png';
         if (! $disk->put($target, $bytes)) {
             throw new RuntimeException('Salvataggio immagine AI non riuscito.');

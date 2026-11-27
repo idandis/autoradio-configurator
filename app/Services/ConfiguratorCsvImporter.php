@@ -472,14 +472,12 @@ class ConfiguratorCsvImporter
                 $url = trim((string) (is_array($item)
                     ? ($item['url'] ?? $item['src'] ?? $item['originalSource'] ?? '')
                     : $item));
-                $path = (string) (parse_url($url, PHP_URL_PATH) ?? $url);
-                $filename = pathinfo(rawurldecode($path), PATHINFO_FILENAME);
-                preg_match('/-([a-z])$/iu', $filename, $matches);
+                $variant = DashboardVariants::filenameSuffix($url);
                 $url = $this->resolveFileUrl($url, $primaryImageUrl, $galleryImages);
 
                 return $url === '' ? null : [
                     'url' => $url,
-                    'variant' => isset($matches[1]) ? mb_strtoupper($matches[1]) : null,
+                    'variant' => $variant,
                 ];
             })
             ->filter()

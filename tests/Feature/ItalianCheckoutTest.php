@@ -86,6 +86,27 @@ class ItalianCheckoutTest extends TestCase
         $this->assertStringContainsString('RADIO10 (10,00%)', $quote['discount_label']);
     }
 
+    public function test_fixed_product_discount_applies_once_and_is_capped_at_the_line_total(): void
+    {
+        $variant = $this->variant('100.00');
+        $other = $variant->product->variants()->create(['title' => 'Other', 'price' => '150.00']);
+        $service = app(ItalianCheckout::class);
+        $items = [
+            ['type' => 'variant', 'id' => $variant->id, 'quantity' => 2],
+            ['type' => 'variant', 'id' => $other->id, 'quantity' => 1],
+        ];
+
+        foreach ([2500 => 2500, 25000 => 20000] as $value => $expected) {
+            $discount = $service->normalizeDiscount(['custom_discount' => [
+                'code' => 'RADIO', 'type' => 'fixed', 'value' => $value,
+                'items' => [['type' => 'variant', 'id' => $variant->id, 'code' => 'RADIO', 'kind' => 'fixed', 'value' => $value]],
+            ]], true);
+            $quote = $service->quote($items, false, 'it', $discount);
+            $this->assertSame($expected, $quote['discount_amount']);
+            $this->assertSame(35000 - $expected, $quote['total_amount']);
+        }
+    }
+
     public function test_product_discount_rejects_products_outside_the_quote(): void
     {
         $variant = $this->variant('600.00');

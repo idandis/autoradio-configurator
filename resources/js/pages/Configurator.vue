@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { statisticSessionUuid, statisticReferrer, trackVisitorEntry } from '@/lib/visitorStatistics';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import MobileVehiclePicker from '@/components/MobileVehiclePicker.vue';
 import ConfiguratorProductCard from '@/components/ConfiguratorProductCard.vue';
@@ -283,9 +283,9 @@ const customQuoteCopy = computed(() => ({
     en: { importUnit: 'Import cost per unit (€)', importTotal: 'Import costs', button: 'Custom quote', title: 'Custom quote', help: 'Add all the products you need, then create the quote when finished.', search: 'Search by product, variant or SKU…', selected: 'Added products', section: 'Added from the custom quote', empty: 'No products found', add: 'Add', added: 'Added', remove: 'Remove', cancel: 'Cancel', create: 'Create quote' },
 })[props.locale]);
 const adminDiscountCopy = computed(() => ({
-    es: { title: 'Descuento personalizado', help: 'Código y porcentaje por producto. Se excluyen los descuentos automáticos. En Shopify el código debe tener el mismo porcentaje y los mismos productos permitidos; varios códigos deben poder combinarse.', code: 'Código Shopify', codePlaceholder: 'Ej. CLIENTE10', type: 'Tipo de descuento', percentage: 'Porcentaje', fixed: 'Importe fijo', value: 'Valor', special: 'Descuento especial' },
-    it: { title: 'Sconto personalizzato', help: 'Codice e percentuale per prodotto. Gli sconti automatici vengono esclusi. In Shopify il codice deve avere la stessa percentuale e gli stessi prodotti ammessi; più codici devono essere combinabili.', code: 'Codice Shopify', codePlaceholder: 'Es. CLIENTE10', type: 'Tipo di sconto', percentage: 'Percentuale', fixed: 'Importo fisso', value: 'Valore', special: 'Sconto speciale' },
-    en: { title: 'Custom discount', help: 'Code and percentage per product. Automatic discounts are excluded. In Shopify the code must have the same percentage and eligible products; multiple codes must be combinable.', code: 'Shopify code', codePlaceholder: 'E.g. CLIENT10', type: 'Discount type', percentage: 'Percentage', fixed: 'Fixed amount', value: 'Value', special: 'Special discount' },
+    es: { title: 'Descuento personalizado', help: 'Código y descuento por producto. El importe fijo se aplica una vez por línea. Se excluyen los descuentos automáticos. En Shopify el código debe tener el mismo tipo, valor y los mismos productos permitidos; varios códigos deben poder combinarse.', code: 'Código Shopify', codePlaceholder: 'Ej. CLIENTE10', type: 'Tipo de descuento', percentage: 'Porcentaje', fixed: 'Importe fijo', value: 'Valor', special: 'Descuento especial' },
+    it: { title: 'Sconto personalizzato', help: 'Codice e sconto per prodotto. L’importo fisso si applica una volta per riga. Gli sconti automatici vengono esclusi. In Shopify il codice deve avere lo stesso tipo, valore e gli stessi prodotti ammessi; più codici devono essere combinabili.', code: 'Codice Shopify', codePlaceholder: 'Es. CLIENTE10', type: 'Tipo di sconto', percentage: 'Percentuale', fixed: 'Importo fisso', value: 'Valore', special: 'Sconto speciale' },
+    en: { title: 'Custom discount', help: 'Code and discount per product. Fixed amounts apply once per line. Automatic discounts are excluded. In Shopify the code must have the same type, value and eligible products; multiple codes must be combinable.', code: 'Shopify code', codePlaceholder: 'E.g. CLIENT10', type: 'Discount type', percentage: 'Percentage', fixed: 'Fixed amount', value: 'Value', special: 'Special discount' },
 })[props.locale]);
 const paymentMethods = [
     { name: 'American Express', icon: 'americanexpress', color: '016FD0', fallback: 'AMEX' },
@@ -651,7 +651,7 @@ const selectedSpeakerKeys = ref<string[]>([]);
 const selectedInstallationKey = ref<string | null>(null);
 const showCustomQuoteModal = ref(false);
 const customProductSearch = ref('');
-const productDiscounts = ref<Record<string, { code: string; percentage: string }>>({});
+const productDiscounts = ref<Record<string, { code: string; kind: 'percentage' | 'fixed'; value: string }>>({});
 const quoteDiscountCode = ref('');
 const quoteDiscountType = ref<'percentage' | 'fixed'>('percentage');
 const quoteDiscountValue = ref('');
@@ -762,8 +762,7 @@ const completeCustomQuote = () => {
             customSpeakerProducts.value.length ? 'speaker' : null,
         ].filter((step): step is string => step !== null);
         openSteps.value = [...new Set([...openSteps.value, ...customSteps])];
-        quoteGenerationError.value = null;
-        showQuoteModal.value = true;
+        openQuoteModal();
     }
 };
 const installationRequested = ref(false);
@@ -1376,6 +1375,7 @@ const cartVehicleTitle = (category: string) => {
     return `${category} ${word} ${selectedBrand.value} ${displayVehicleModel(selectedModel.value)} ${selectedYear.value}`;
 };
 const quotePreviewHtml = ref('');
+const invoicePreviewBody = ref('');
 const quotePreviewFrame = ref<HTMLIFrameElement | null>(null);
 const quotePrintDocument = ref<HTMLElement | null>(null);
 watch(quotePreviewHtml, async (html) => {
@@ -1393,7 +1393,16 @@ watch(quotePreviewHtml, async (html) => {
 });
 const handleCartHistoryBack = () => {
     if (quotePreviewHtml.value) {
+        if (invoicePreviewBody.value && invoiceSaving.value) {
+            window.history.pushState({ autoradioQuote: true }, '', window.location.href);
+            return;
+        }
         quotePreviewHtml.value = '';
+        if (invoicePreviewBody.value) {
+            invoicePreviewBody.value = '';
+            quoteGenerationError.value = null;
+            showQuoteModal.value = true;
+        }
         return;
     }
     if (showCart.value) void returnToConfigurator();
@@ -1606,16 +1615,16 @@ const screenImage = (vehicle: Vehicle) =>
 
 const selectedDashboardVariants = ref<Record<number, string>>({});
 
-const dashboardChoiceImages = (vehicle: Vehicle) =>
-    vehicle.originalDashboardImages
-        .filter((image) => image.variant !== null)
-        .toSorted((first, second) => first.variant!.localeCompare(second.variant!, undefined, {
-            numeric: true,
-            sensitivity: 'base',
+const dashboardChoices = (vehicle: Vehicle) =>
+    [...new Set(vehicle.variants.flatMap((variant) => variant.dashboardVariant ? [variant.dashboardVariant] : []))]
+        .sort((first, second) => first.localeCompare(second))
+        .map((variant) => ({
+            variant,
+            image: vehicle.originalDashboardImages.find((image) => image.variant === variant),
         }));
 
 const requiresDashboardChoice = (vehicle: Vehicle) =>
-    dashboardChoiceImages(vehicle).length >= 2;
+    dashboardChoices(vehicle).length >= 2;
 
 const selectedDashboardVariant = (vehicle: Vehicle) =>
     selectedDashboardVariants.value[vehicle.id] ?? null;
@@ -1649,7 +1658,7 @@ const dashboardReferenceImages = (vehicle: Vehicle) => {
 
     const selected = selectedDashboardVariant(vehicle);
     const selectedImage = selected
-        ? dashboardChoiceImages(vehicle).find((image) => image.variant === selected)
+        ? vehicle.originalDashboardImages.find((image) => image.variant === selected)
         : null;
 
     return selectedImage ? [selectedImage] : [];
@@ -1925,8 +1934,11 @@ const restoreConfiguratorState = async () => {
         productDiscounts.value = {};
         if (state.productDiscounts && typeof state.productDiscounts === 'object') {
             Object.entries(state.productDiscounts).forEach(([key, raw]) => {
-                const d = raw as { code?: unknown; percentage?: unknown };
-                if (d && typeof d.code === 'string' && typeof d.percentage === 'string') productDiscounts.value[key] = { code: d.code, percentage: d.percentage };
+                const d = raw as { code?: unknown; kind?: unknown; value?: unknown; percentage?: unknown };
+                const value = d?.value ?? d?.percentage;
+                if (typeof d?.code === 'string' && typeof value === 'string') {
+                    productDiscounts.value[key] = { code: d.code, kind: d.kind === 'fixed' ? 'fixed' : 'percentage', value };
+                }
             });
         }
         quoteDiscountCode.value = typeof state.quoteDiscountCode === 'string' ? state.quoteDiscountCode : '';
@@ -3160,21 +3172,27 @@ const discountProducts = computed(() => {
 });
 const promotionForProduct = (id: number | null | undefined, variantId?: number | null) => props.promotionProducts?.find((p) => p.id === id && (p.discountVariantId == null || p.discountVariantId === variantId));
 const hasPromotions = computed(() => discountProducts.value.some((p) => promotionForProduct(p.productId, p.type === 'variant' ? p.id : null)));
-const setProductDiscount = (key: string, field: 'code' | 'percentage', value: string) => {
-    productDiscounts.value[key] = { ...(productDiscounts.value[key] ?? { code: '', percentage: '' }), [field]: value };
+const setProductDiscount = (key: string, field: 'code' | 'kind' | 'value', value: string) => {
+    const current = productDiscounts.value[key] ?? { code: '', kind: 'percentage' as const, value: '' };
+    productDiscounts.value[key] = field === 'kind'
+        ? { ...current, kind: value === 'fixed' ? 'fixed' : 'percentage', value: '' }
+        : { ...current, [field]: value };
     quoteDiscountCode.value = '';
     quoteDiscountValue.value = '';
 };
 const selectedProductDiscounts = computed(() => discountProducts.value.flatMap((p) => {
     const promotion = promotionForProduct(p.productId, p.type === 'variant' ? p.id : null);
     const d = hasPromotions.value
-        ? (promotion && promotion.discountPercent > 0 ? { code: 'Offerta', percentage: String(promotion.discountPercent) } : null)
+        ? (promotion && promotion.discountPercent > 0 ? { code: 'Offerta', kind: 'percentage' as const, value: String(promotion.discountPercent) } : null)
         : productDiscounts.value[p.key];
-    const percentage = Number.parseFloat(String(d?.percentage ?? '').replace(',', '.'));
-    if (!d?.code.trim() || !Number.isFinite(percentage) || percentage <= 0 || percentage > 100) return [];
-    const value = Math.round(percentage * 100);
+    if (!d?.code.trim()) return [];
+    const value = Math.round(Number(d.value.replace(',', '.')) * 100);
+    if (!Number.isFinite(value) || value < 1 || value > (d.kind === 'fixed' ? 99999999 : 10000)) return [];
     const cents = Math.round(p.price * 100) * p.quantity;
-    return [{ ...p, code: d.code.trim(), percentage: value / 100, value, amount: Math.floor((cents * value + 5000) / 10000) / 100 }];
+    const amount = d.kind === 'fixed' ? Math.min(cents, value) : Math.floor((cents * value + 5000) / 10000);
+    if (amount <= 0) return [];
+    const label = d.kind === 'fixed' ? euroFormatter.value.format(amount / 100) : `${value / 100}%`;
+    return [{ ...p, code: d.code.trim(), kind: d.kind, label, value, amount: amount / 100 }];
 }));
 const hasProductDiscounts = computed(() => selectedProductDiscounts.value.length > 0);
 const productDiscountAmount = computed(() => selectedProductDiscounts.value.reduce((sum, d) => sum + d.amount, 0));
@@ -3255,7 +3273,7 @@ const discountAmount = computed(() => {
     return activeDiscount.value ? automaticDiscountAmount(activeDiscount.value) : 0;
 });
 const discountLabel = computed(() => {
-    if (hasProductDiscounts.value) return selectedProductDiscounts.value.map((d) => `${d.code} (${d.percentage}%)`).join(' + ');
+    if (hasProductDiscounts.value) return selectedProductDiscounts.value.map((d) => `${d.code} (${d.label})`).join(' + ');
     if (customDiscount.value) {
         const value = customDiscount.value.type === 'percentage'
             ? `${customDiscount.value.value}%`
@@ -3303,7 +3321,7 @@ const italianCheckoutDiscount = computed(() => !hasPromotions.value && customDis
     code: customDiscount.value.code,
     type: customDiscount.value.type,
     value: Math.max(1, Math.round(customDiscount.value.value * 100)),
-    ...(hasProductDiscounts.value ? { items: selectedProductDiscounts.value.map((d) => ({ type: d.type, id: d.id, code: d.code, value: d.value })) } : {}),
+    ...(hasProductDiscounts.value ? { items: selectedProductDiscounts.value.map((d) => ({ type: d.type, id: d.id, code: d.code, kind: d.kind, value: d.value })) } : {}),
 } : null);
 
 const checkoutLineItems = computed(() => {
@@ -3637,7 +3655,51 @@ const quoteClientName = ref('');
 const quoteClientPhone = ref('');
 const quoteClientEmail = ref('');
 const quoteCustomsTaxes = ref('');
+const canCreateInvoice = computed(() => isAdmin.value && !isItalianStore.value && productsSubtotal.value > 0);
+const invoiceMode = ref(false);
+const invoiceSaving = ref(false);
+let invoiceRequestId: string | undefined;
+const emptyInvoice = {
+    date: '', operationDate: '', order: '', quote: '', taxId: '', address: '',
+    postalCode: '', city: '', province: '', country: 'España', destination: '',
+    tax: '', rate: '', taxNote: '', shipping: '',
+};
+const invoice = reactive({ ...emptyInvoice });
+const invoiceFields = [
+    ['date', 'Fecha de emisión', true],
+    ['operationDate', 'Fecha de operación (si es distinta)', false],
+    ['order', 'N.º de pedido', false], ['quote', 'N.º de presupuesto', false],
+    ['taxId', 'NIF / CIF del cliente', true], ['address', 'Domicilio fiscal', true],
+    ['postalCode', 'Código postal', true], ['city', 'Municipio', true],
+    ['province', 'Provincia / isla', true], ['country', 'País', true],
+] as const;
+const defaultInvoiceShipping = computed(() => invoice.destination === 'outside' ? 9.99 : 0);
+const validInvoiceShipping = computed(() => invoice.shipping === '' || /^\d{1,6}(?:[.,]\d{1,2})?$/.test(invoice.shipping));
+const invoiceShipping = computed(() => invoice.shipping && validInvoiceShipping.value
+    ? Number(invoice.shipping.replace(',', '.'))
+    : defaultInvoiceShipping.value);
+const invoiceTotalCents = computed(() => Math.round(productsSubtotal.value * 100)
+    + Math.round(customImportTotal.value * 100)
+    + Math.round(invoiceShipping.value * 100)
+    - Math.round(discountAmount.value * 100));
+const igicExemptionNote = 'Régimen fiscal: comerciante minorista. Operación exenta de IGIC.';
+const invoiceIgicExempt = computed(() => invoice.taxNote.trim() === igicExemptionNote);
+const invoiceTax = computed(() => invoiceIgicExempt.value ? 'IGIC' : invoice.tax);
+const invoiceRateInput = computed(() => invoiceIgicExempt.value ? '0' : invoice.rate);
+const invoiceRate = computed(() => Number(invoiceRateInput.value));
+const invoiceReady = computed(() => canCreateInvoice.value && quoteClientName.value.trim()
+    && invoiceFields.every(([key, , required]) => !required || invoice[key].trim())
+    && invoice.destination && validInvoiceShipping.value && invoiceTax.value && invoiceRateInput.value !== ''
+    && Number.isFinite(invoiceRate.value) && invoiceRate.value >= 0 && invoiceRate.value <= 100
+    && (invoiceRate.value > 0 || invoice.taxNote.trim()));
+
 const quoteGenerationError = ref<string | null>(null);
+
+const openQuoteModal = () => {
+    quoteGenerationError.value = null;
+    invoiceMode.value = false;
+    showQuoteModal.value = true;
+};
 
 const escapeHtml = (value: string) =>
     value.replace(/[&<>"']/g, (character) => ({
@@ -3683,16 +3745,65 @@ const nextQuoteNumber = async () => {
     return String(result.number);
 };
 
-const generateQuote = async (withoutClientData = false) => {
+const requestInvoice = async (url: string, body: string): Promise<{ html: string }> => {
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
+        },
+        body,
+    });
+    if (response.redirected || [401, 419].includes(response.status)) {
+        throw new Error('Vuelve a iniciar sesión en otra pestaña y repite el intento.');
+    }
+    const isJson = response.headers.get('content-type')?.includes('application/json');
+    if (response.status === 422 && isJson) {
+        const validation = await response.json();
+        throw new Error((Object.values(validation.errors ?? {}) as string[][])[0]?.[0] ?? 'Revisa los datos de la factura.');
+    }
+    if (!response.ok || !isJson) throw new Error('No se pudo procesar la factura. Inténtalo de nuevo.');
+    const result = await response.json();
+    if (typeof result.html !== 'string') throw new Error('No se recibió el documento de la factura.');
+    return result;
+};
+
+const saveInvoicePreview = async () => {
+    if (!invoicePreviewBody.value || invoiceSaving.value) return;
+    invoiceSaving.value = true;
+    quoteGenerationError.value = null;
+    try {
+        const saved = await requestInvoice('/customers/invoices', invoicePreviewBody.value);
+        invoicePreviewBody.value = '';
+        quotePreviewHtml.value = saved.html;
+        invoiceMode.value = false;
+        invoiceRequestId = undefined;
+        Object.assign(invoice, emptyInvoice);
+    } catch (error) {
+        quoteGenerationError.value = error instanceof Error ? error.message : 'No se pudo guardar la factura.';
+    } finally {
+        invoiceSaving.value = false;
+    }
+};
+
+const editInvoicePreview = () => {
+    if (!invoiceSaving.value) window.history.back();
+};
+
+const generateQuote = async (withoutClientData = false, asInvoice = false) => {
+    if (invoiceSaving.value || (asInvoice && !invoiceReady.value)) return;
     if ((!withoutClientData && !quoteClientName.value.trim()) || !hasSelectedProducts.value) {
         return;
     }
 
     quoteGenerationError.value = null;
     let paymentLink = checkoutUrl.value;
-    let quoteNumber: string;
+    let quoteNumber = '';
 
-    if (usesItalianCheckout.value) {
+    if (asInvoice) {
+        paymentLink = '';
+    } else if (usesItalianCheckout.value) {
         try {
             const shared = await createSharedConfiguration(true);
             paymentLink = shared.url;
@@ -3763,6 +3874,7 @@ const generateQuote = async (withoutClientData = false) => {
     });
 
     selectedCustomProducts.value.forEach((product) => {
+        if (asInvoice && product.category === 'installation') return;
         items.push({
             code: product.sku || product.shopifyVariantId || product.key,
             description: (product.variantTitle
@@ -3779,7 +3891,11 @@ const generateQuote = async (withoutClientData = false) => {
         items.push({ code: '', description: customQuoteCopy.value.importTotal, quantity: 1, price: customImportTotal.value });
     }
 
-    if (selectedInstallation.value) {
+    if (asInvoice && invoiceShipping.value > 0) {
+        items.push({ code: '', description: 'Envío', quantity: 1, price: invoiceShipping.value });
+    }
+
+    if (!asInvoice && selectedInstallation.value) {
         items.push({
             code: selectedInstallation.value.sku || selectedInstallation.value.key,
             description: `${selectedInstallation.value.title} — ${t('quote.installation_direct')}`,
@@ -3788,7 +3904,7 @@ const generateQuote = async (withoutClientData = false) => {
         });
     }
 
-    if (selectedPrecheckMethod.value === 'installer') {
+    if (!asInvoice && selectedPrecheckMethod.value === 'installer') {
         items.push({
             code: precheckProduct.value?.sku || 'PRECHECK',
             description: `${t('installation.precheck_installer_summary')} — ${t('quote.installation_direct')}`,
@@ -3800,7 +3916,7 @@ const generateQuote = async (withoutClientData = false) => {
     if (hasProductDiscounts.value) {
         selectedProductDiscounts.value.forEach((d) => items.push({
             code: d.code,
-            description: `${d.title} — ${d.code} (${d.percentage}%)`,
+            description: `${d.title} — ${d.code} (${d.label})`,
             quantity: 1,
             price: -d.amount,
         }));
@@ -3809,8 +3925,52 @@ const generateQuote = async (withoutClientData = false) => {
             code: effectiveDiscountCode.value,
             description: discountLabel.value,
             quantity: 1,
-            price: -discountAmount.value,
+            price: asInvoice ? -Math.round(discountAmount.value * 100) / 100 : -discountAmount.value,
         });
+    }
+
+    if (asInvoice) {
+        invoiceSaving.value = true;
+        try {
+            invoiceRequestId ??= crypto.randomUUID();
+            const body = JSON.stringify({
+                request_id: invoiceRequestId,
+                issued_on: invoice.date,
+                client_name: clientName,
+                order_reference: invoice.order.trim(),
+                details: {
+                    operation_date: invoice.operationDate,
+                    quote: invoice.quote.trim(),
+                    phone: clientPhone,
+                    email: clientEmail,
+                    tax_id: invoice.taxId.trim(),
+                    address: invoice.address.trim(),
+                    postal_code: invoice.postalCode.trim(),
+                    city: invoice.city.trim(),
+                    province: invoice.province.trim(),
+                    country: invoice.country.trim(),
+                    destination: invoice.destination,
+                    tax: invoiceTax.value,
+                    rate: invoiceRate.value,
+                    tax_note: invoice.taxNote.trim(),
+                    vehicle,
+                    vehicle_image: vehicleImage?.startsWith(window.location.origin + '/')
+                        ? vehicleImage.slice(window.location.origin.length) : null,
+                    shipping_cents: Math.round(invoiceShipping.value * 100),
+                    items: items.map(({ code, description, quantity, price }) => ({
+                        code, description, quantity, unit_cents: Math.round(price * 100),
+                    })),
+                },
+            });
+            const preview = await requestInvoice('/customers/invoices/preview', body);
+            invoicePreviewBody.value = body;
+            showQuotePreview(preview.html);
+        } catch (error) {
+            quoteGenerationError.value = error instanceof Error ? error.message : 'No se pudo generar la vista previa.';
+        } finally {
+            invoiceSaving.value = false;
+        }
+        return;
     }
 
     const rows = items.map((item) => `
@@ -3839,6 +3999,7 @@ const generateQuote = async (withoutClientData = false) => {
         locale: props.locale,
         reference: escapeHtml(quoteNumber),
         document_title: escapeHtml(t('print.document_title')),
+        issuer_address: '<p>Avenida Mencey 49</p><p>35120 Mogán (Las Palmas)</p>',
         logo_width: isItalianStore.value ? '106px' : '95px',
         logo_height: isItalianStore.value ? '77px' : '68px',
         logo_fit: isItalianStore.value ? 'cover' : 'contain',
@@ -3862,7 +4023,7 @@ const generateQuote = async (withoutClientData = false) => {
         client_email: clientEmail ? `<p>${escapeHtml(t('print.email'))}: ${escapeHtml(clientEmail)}</p>` : '',
         vehicle_label: escapeHtml(t('print.vehicle')),
         vehicle: escapeHtml(vehicle || (isUniversalMode.value ? t('mode.universal_title') : t('print.not_specified'))),
-        issuer_label: escapeHtml(t('print.issued_by')),
+        issuer_heading: `<h2>${escapeHtml(t('print.issued_by'))}:</h2><p><strong>${isItalianStore.value ? 'AUTORADIOITALIANO' : 'AUTORADIOCANARIO'}</strong></p>`,
         email: escapeHtml(footerContact.value.email),
         phone: escapeHtml(footerContact.value.phone),
         date_label: escapeHtml(t('print.date')),
@@ -3896,6 +4057,10 @@ const generateQuote = async (withoutClientData = false) => {
         footer_email: escapeHtml(footerContact.value.email.toLocaleUpperCase()),
         domain: isItalianStore.value ? 'AUTORADIOITALIANO.IT' : 'WWW.AUTORADIOCANARIO.COM',
     });
+    showQuotePreview(html);
+};
+
+const showQuotePreview = (html: string) => {
     quotePreviewHtml.value = html;
     window.history.pushState({ autoradioQuote: true }, '', window.location.href);
     showQuoteModal.value = false;
@@ -4097,9 +4262,19 @@ watch(
         @missing="missingMobileVehicle"
     />
     <Head :title="props.homeBeta ? 'Autoradio Italiano · Home' : t('page_title')" />
-    <iframe v-if="quotePreviewHtml" ref="quotePreviewFrame" :srcdoc="quotePreviewHtml" :title="t('print.document_title')" class="fixed inset-0 z-[120] h-dvh w-full border-0 bg-white" />
+    <div v-if="invoicePreviewBody" class="fixed inset-0 z-[120] flex flex-col bg-white print:hidden">
+        <div class="flex flex-wrap items-center gap-2 border-b bg-neutral-100 p-3 text-neutral-950">
+            <button type="button" :disabled="invoiceSaving" class="rounded-lg border border-neutral-400 px-3 py-2 text-sm disabled:opacity-40" @click="editInvoicePreview">Modificar datos</button>
+            <button type="button" :disabled="invoiceSaving" class="rounded-lg bg-amber-400 px-3 py-2 text-sm font-semibold disabled:opacity-40" @click="saveInvoicePreview">
+                {{ invoiceSaving ? 'Guardando…' : 'Confirmar y guardar factura' }}
+            </button>
+            <p v-if="quoteGenerationError" role="alert" class="text-sm text-red-700">{{ quoteGenerationError }}</p>
+        </div>
+        <iframe :srcdoc="quotePreviewHtml" title="Borrador de factura" class="min-h-0 w-full flex-1 border-0" />
+    </div>
+    <iframe v-else-if="quotePreviewHtml" ref="quotePreviewFrame" :srcdoc="quotePreviewHtml" :title="t('print.document_title')" class="fixed inset-0 z-[120] h-dvh w-full border-0 bg-white" />
     <Teleport to="body">
-        <div v-if="quotePreviewHtml" ref="quotePrintDocument" class="quote-print-document" :lang="locale" />
+        <div v-if="quotePreviewHtml" ref="quotePrintDocument" class="quote-print-document" :class="{ 'invoice-draft-print': invoicePreviewBody }" :lang="locale" />
     </Teleport>
 
     <div
@@ -4344,9 +4519,9 @@ watch(
                         type="button"
                         :disabled="!hasSelectedProducts"
                         class="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-lg border border-amber-400 bg-transparent px-5 text-sm font-semibold text-amber-400 transition hover:bg-amber-400 hover:text-black disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-amber-400"
-                        @click="quoteGenerationError = null; showQuoteModal = true"
+                        @click="openQuoteModal()"
                     >
-                        {{ t('actions.create_quote') }}
+                        {{ isItalianStore ? t('actions.create_quote') : 'Crear presupuesto/factura' }}
                     </button>
                     <button
                         type="button"
@@ -4627,14 +4802,14 @@ watch(
                                         <h3 class="mb-5 text-center text-xl font-semibold text-white">{{ t('screen.original_radio_question') }}</h3>
                                         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                                             <button
-                                                v-for="image in dashboardChoiceImages(vehicle)"
-                                                :key="image.url"
+                                                v-for="choice in dashboardChoices(vehicle)"
+                                                :key="choice.variant"
                                                 type="button"
                                                 class="group rounded-xl border border-neutral-700 bg-neutral-950 p-3 text-center transition hover:border-amber-400 hover:bg-amber-400/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                                                @click="selectDashboardVariant(vehicle, image.variant!)"
+                                                @click="selectDashboardVariant(vehicle, choice.variant)"
                                             >
-                                                <img :src="image.url" :alt="dashboardVariantLabel(image.variant!)" class="h-64 w-full rounded-lg object-contain" loading="lazy" decoding="async" />
-                                                <span class="mt-3 block font-semibold text-amber-400">{{ dashboardVariantLabel(image.variant!) }}</span>
+                                                <img v-if="choice.image" :src="choice.image.url" :alt="dashboardVariantLabel(choice.variant)" class="h-64 w-full rounded-lg object-contain" loading="lazy" decoding="async" />
+                                                <span class="mt-3 block font-semibold text-amber-400">{{ dashboardVariantLabel(choice.variant) }}</span>
                                             </button>
                                         </div>
                                     </div>
@@ -6270,9 +6445,9 @@ watch(
             <section class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-700 bg-[#121212] p-6 shadow-2xl">
                 <div class="flex items-start justify-between gap-4">
                     <div>
-                        <h2 class="text-xl font-semibold text-white">{{ t('actions.create_quote') }}</h2>
+                        <h2 class="text-xl font-semibold text-white">{{ canCreateInvoice && invoiceMode ? 'Crear factura' : t('actions.create_quote') }}</h2>
                         <p class="mt-1 text-sm text-neutral-400">
-                            {{ t('quote_form.description') }}
+                            {{ canCreateInvoice && invoiceMode ? 'Introduce los datos fiscales para generar la factura en PDF.' : t('quote_form.description') }}
                         </p>
                     </div>
                     <button
@@ -6292,13 +6467,20 @@ watch(
                         <div v-for="p in discountProducts" :key="p.key" class="grid gap-3 rounded-lg border border-neutral-700 p-3">
                             <p class="text-sm font-semibold text-white">{{ p.title }}</p>
                             <div class="grid gap-3 sm:grid-cols-2">
-                                <label class="grid gap-2 text-sm text-neutral-300">
+                                <label class="grid gap-2 text-sm text-neutral-300 sm:col-span-2">
                                     {{ adminDiscountCopy.code }}
                                     <input :value="productDiscounts[p.key]?.code ?? ''" type="text" maxlength="100" autocomplete="off" class="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-white" :placeholder="adminDiscountCopy.codePlaceholder" @input="setProductDiscount(p.key, 'code', ($event.target as HTMLInputElement).value)" />
                                 </label>
-                                <label class="grid gap-2 text-sm text-neutral-300">
-                                    {{ adminDiscountCopy.percentage }} (%)
-                                    <input :value="productDiscounts[p.key]?.percentage ?? ''" type="number" min="0" max="100" step="0.01" class="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-white" placeholder="0" @input="setProductDiscount(p.key, 'percentage', ($event.target as HTMLInputElement).value)" />
+                                <label class="grid min-w-0 gap-2 text-sm text-neutral-300">
+                                    {{ adminDiscountCopy.type }}
+                                    <select :value="productDiscounts[p.key]?.kind ?? 'percentage'" class="w-full min-w-0 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-white" @change="setProductDiscount(p.key, 'kind', ($event.target as HTMLSelectElement).value)">
+                                        <option value="percentage">{{ adminDiscountCopy.percentage }}</option>
+                                        <option value="fixed">{{ adminDiscountCopy.fixed }}</option>
+                                    </select>
+                                </label>
+                                <label class="grid min-w-0 gap-2 text-sm text-neutral-300">
+                                    {{ productDiscounts[p.key]?.kind === 'fixed' ? adminDiscountCopy.fixed + ' (€)' : adminDiscountCopy.percentage + ' (%)' }}
+                                    <input :value="productDiscounts[p.key]?.value ?? ''" type="number" min="0" :max="productDiscounts[p.key]?.kind === 'fixed' ? 999999.99 : 100" step="0.01" class="w-full min-w-0 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-white" placeholder="0" @input="setProductDiscount(p.key, 'value', ($event.target as HTMLInputElement).value)" />
                                 </label>
                             </div>
                             <p v-if="selectedProductDiscounts.find((d) => d.key === p.key)" class="text-sm text-emerald-300">−{{ euroFormatter.format(selectedProductDiscounts.find((d) => d.key === p.key)!.amount) }}</p>
@@ -6332,7 +6514,59 @@ watch(
                             placeholder="cliente@email.com"
                         />
                     </label>
-                    <label class="grid gap-2 text-sm text-neutral-300">
+                    <label v-if="canCreateInvoice" class="flex items-center gap-2 text-sm text-neutral-200">
+                        <input v-model="invoiceMode" type="checkbox" />
+                        Crear factura
+                    </label>
+                    <fieldset v-if="canCreateInvoice && invoiceMode" class="grid gap-3 rounded-lg border border-neutral-700 p-3 sm:grid-cols-2">
+                        <legend class="px-1 text-sm font-semibold text-amber-400">Datos fiscales</legend>
+                        <label v-for="[key, label, required] in invoiceFields" :key="key" class="grid min-w-0 gap-1 text-sm text-neutral-300">
+                            {{ label }}{{ required ? ' *' : '' }}
+                            <input v-model="invoice[key]" :type="key === 'date' || key === 'operationDate' ? 'date' : 'text'"
+                                :required="required" maxlength="150" class="form-input min-w-0" />
+                        </label>
+                        <label class="grid gap-1 text-sm text-neutral-300">
+                            Destino del envío *
+                            <select v-model="invoice.destination" class="form-input">
+                                <option disabled value="">Selecciona un destino</option>
+                                <option value="canarias">Canarias</option>
+                                <option value="outside">Fuera de Canarias</option>
+                            </select>
+                        </label>
+                        <label class="grid gap-1 text-sm text-neutral-300">
+                            Coste de envío (€)
+                            <input v-model.trim="invoice.shipping" type="text" inputmode="decimal" maxlength="9"
+                                :placeholder="invoice.destination ? defaultInvoiceShipping.toFixed(2).replace('.', ',') : ''"
+                                :aria-invalid="!validInvoiceShipping" class="form-input" />
+                            <span v-if="!validInvoiceShipping" class="text-xs text-red-400">Introduce un importe positivo o cero, con hasta dos decimales.</span>
+                        </label>
+                        <label class="grid gap-1 text-sm text-neutral-300">
+                            Impuesto *
+                            <select :value="invoiceTax" :disabled="invoiceIgicExempt" class="form-input"
+                                @change="invoice.tax = ($event.target as HTMLSelectElement).value">
+                                <option disabled value="">Selecciona un impuesto</option>
+                                <option value="IGIC">IGIC</option>
+                                <option value="IVA">IVA</option>
+                            </select>
+                        </label>
+                        <label class="grid gap-1 text-sm text-neutral-300">
+                            Tipo incluido en el precio (%) *
+                            <input :value="invoiceRateInput" :disabled="invoiceIgicExempt" type="number" min="0" max="100" step="0.01" class="form-input"
+                                @input="invoice.rate = ($event.target as HTMLInputElement).value" />
+                        </label>
+                        <label class="grid gap-1 text-sm text-neutral-300 sm:col-span-2">
+                            Mención fiscal{{ invoiceRateInput !== '' && invoiceRate === 0 ? ' *' : '' }}
+                            <textarea v-model="invoice.taxNote" rows="2" maxlength="500" class="form-input"
+                                placeholder="Régimen fiscal o motivo de la exención, si corresponde"></textarea>
+                        </label>
+                        <button v-if="!invoiceIgicExempt" type="button"
+                            class="justify-self-start text-sm font-medium text-amber-400 underline sm:col-span-2"
+                            @click="invoice.taxNote = igicExemptionNote">
+                            Aplicar exención IGIC (0 %)
+                        </button>
+                        <p class="text-sm font-semibold text-white sm:col-span-2">Total factura {{ euroFormatter.format(invoiceTotalCents / 100) }}</p>
+                    </fieldset>
+                    <label v-if="!(canCreateInvoice && invoiceMode)" class="grid gap-2 text-sm text-neutral-300">
                         {{ t('quote_form.customs_taxes') }}
                         <textarea
                             v-model="quoteCustomsTaxes"
@@ -6341,7 +6575,7 @@ watch(
                             :placeholder="t('quote_form.customs_taxes_placeholder')"
                         ></textarea>
                     </label>
-                    <label v-if="customQuoteActive" class="grid gap-2 text-sm text-neutral-300">
+                    <label v-if="customQuoteActive && !(canCreateInvoice && invoiceMode)" class="grid gap-2 text-sm text-neutral-300">
                         {{ t('quote_form.additional_include') }}
                         <textarea
                             v-model="quoteAdditionalInclude"
@@ -6365,6 +6599,16 @@ watch(
                         {{ t('actions.cancel') }}
                     </button>
                     <button
+                        v-if="canCreateInvoice && invoiceMode"
+                        type="button"
+                        :disabled="!invoiceReady || invoiceSaving"
+                        class="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40"
+                        @click="generateQuote(false, true)"
+                    >
+                        {{ invoiceSaving ? 'Cargando…' : 'Vista previa de factura' }}
+                    </button>
+                    <button
+                        v-else
                         type="button"
                         :disabled="!quoteClientName.trim()"
                         class="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-black hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
@@ -6400,6 +6644,7 @@ watch(
     body:has(> .quote-print-document) { margin: 0 !important; background: white !important; }
     body:has(> .quote-print-document) > :not(.quote-print-document) { display: none !important; }
     body > .quote-print-document { display: block; page: quote-document; }
+    body > .invoice-draft-print { display: none; }
 }
 </style>
 

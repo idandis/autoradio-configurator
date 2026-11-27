@@ -18,6 +18,9 @@ class ConfiguratorProductDescriptionTranslationTest extends TestCase
         Http::preventStrayRequests();
         config(['services.openai.api_key' => null]);
         $handles = [
+            'autoradio-android-con-carplay-y-gps-para-opel-zafira-tourer-vauxhall-zafira-2011-2016-multimedia-2-din',
+            'autoradio-android-estilo-tesla-con-pantalla-vertical-9-7-para-opel-zafira-c-vauxhall-gps-multimedia-2-din',
+            'pantalla-android-10-1-para-nissan-navara-np300-2014-2023-con-carplay-4g-y-soporte-camara-360-original',
             'autoradio-android-10-2-1-din-para-renault-latitude-y-renault-laguna-carplay-5g-wifi-mirror-link',
             'bmw-serie-5-e39-x5-e53-m5-1996-2007-ae-1005010332200179',
             'citroen-c4-grand-picasso-2006-2013-ae-1005012645079689',

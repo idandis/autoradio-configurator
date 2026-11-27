@@ -18,6 +18,7 @@ use App\Services\AutogenesiImport;
 use App\Services\AutogenesiList;
 use App\Services\AutogenesiRunControl;
 use App\Services\AutogenesiSearch;
+use App\Services\AutogenesiStandardAccessoriesImage;
 use App\Services\AutogenesiTemplateExport;
 use App\Services\AutogenesiVariants;
 use App\Services\ProductHtml;
@@ -529,6 +530,22 @@ class AutogenesiController extends Controller
         }
     }
 
+    public function generateStandardAccessories(AutogenesiProduct $product, AutogenesiStandardAccessoriesImage $generator)
+    {
+        abort_unless(app()->environment('local'), 403);
+        try {
+            $generator->generate($product);
+            app(AutogenesiExport::class)->writeFiles($product->fresh());
+
+            return back()->with('status', 'Foto illustrativa degli accessori aggiunta. Verifica la dotazione effettiva prima di pubblicarla.');
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->withErrors(['accessories' => $e instanceof \RuntimeException && ! $e instanceof RequestException
+                ? $e->getMessage() : 'Creazione accessori non completata. Riprova.']);
+        }
+    }
+
     public function stopProcessing(AutogenesiProduct $product)
     {
         $kind = $product instanceof \App\Models\CatalogProductSheet ? 'catalog' : 'draft';
@@ -607,10 +624,10 @@ class AutogenesiController extends Controller
     public function paintImage(Request $request, AutogenesiProduct $product, int $index, \App\Services\AutogenesiImagePaint $painter)
     {
         abort_unless(app()->environment('local'), 403);
-        $data = $request->validate(['image_id' => 'required|regex:/^[a-f0-9]{64}$/', 'photo' => 'required|file|mimetypes:image/png,image/webp|max:16384']);
+        $data = $request->validate(['image_id' => 'required|regex:/^[a-f0-9]{64}$/', 'photo' => 'required|file|mimetypes:image/png,image/webp|max:16384', 'square' => 'sometimes|boolean']);
         abort_unless(collect($product->images)->contains('sha256', $data['image_id']), 404);
         try {
-            $painter->save($product, $data['image_id'], $request->file('photo'));
+            $painter->save($product, $data['image_id'], $request->file('photo'), [], (bool) ($data['square'] ?? false));
             app(AutogenesiExport::class)->writeFiles($product->fresh());
             return back()->with('status', 'Foto Paint salvata.');
         } catch (\Throwable $e) {

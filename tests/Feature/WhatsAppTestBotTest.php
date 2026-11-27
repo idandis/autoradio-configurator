@@ -688,6 +688,9 @@ class WhatsAppTestBotTest extends TestCase
         app(WhatsAppAssistantSettings::class)->save(['fallback_language' => 'it']);
         Http::preventStrayRequests();
         Http::fake([
+            '*/products/pdf-radio.js' => Http::response(['id' => 987, 'handle' => 'pdf-radio', 'variants' => [
+                ['id' => 123, 'option1' => 'Base', 'available' => true],
+            ]]),
             '*/api/sessions/default' => Http::response(['status' => 'WORKING', 'me' => ['id' => '34999999999@c.us']]),
             '*/api/default/lids/pn/34611509809' => fn () => Http::response(['pn' => $this->lidMatches ? '34611509809@c.us' : '34988888888@c.us', 'lid' => '123456789@lid']),
             'api.openai.com/v1/responses' => function () {
@@ -1267,6 +1270,11 @@ class WhatsAppTestBotTest extends TestCase
 
     public function test_universal_radios_use_native_catalog_filter_without_vehicle_coordinates(): void
     {
+        Http::fake(['*/products/universal-2din.js' => Http::response([
+            'id' => 987, 'handle' => 'universal-2din', 'variants' => [
+                ['id' => 300, 'option1' => '8core 6G', 'available' => true],
+            ],
+        ])]);
         foreach (['1DIN', '2DIN'] as $din) {
             $p = ConfiguratorProduct::create(['handle' => 'universal-'.strtolower($din), 'category' => 'screen', 'title' => 'Radio Universal 7” '.$din.' CarPlay',
                 'model' => 'Universal', 'meta' => ['din' => $din], 'price_min' => 200]);
@@ -1291,7 +1299,7 @@ class WhatsAppTestBotTest extends TestCase
         $quote = $bot->conversationAnswer('Preventivo', [['role' => 'user', 'content' => 'Autoradio universale 2DIN CarPlay 100–500 euro']], [], $r['signature'], false, [], '', [], $r['quote_state']);
         $this->assertSame('quote', $quote['mode']);
         $this->assertNotNull($quote['document']);
-        Http::assertNothingSent();
+        Http::assertSentCount(1);
     }
 
     public function test_universal_request_asks_for_din_in_detected_language_before_offering_products(): void

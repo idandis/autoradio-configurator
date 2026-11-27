@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\AutogenesiImageLayout;
+use App\Services\DashboardVariants;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -62,6 +63,11 @@ class CatalogProductSheet extends AutogenesiProduct
                 $images = $attributes['images']; $gallery = []; $dashboards = []; $replaced = [];
                 $oldUrls = collect([$p->image_url, ...($meta['gallery_images'] ?? []), ...$p->variants()->pluck('image_url')->all()])->filter()->unique()->all();
                 $previousImages = collect($meta['product_sheet_images'] ?? [])->keyBy('sha256');
+                $previousDashboards = collect($meta['original_dashboard_images'] ?? [])->keyBy('url');
+                $variantLabels = isset($attributes['variants'])
+                    ? array_column($attributes['variants'], 'label')
+                    : $p->variants->map(fn ($variant) => $variant->option_value ?: $variant->title)->all();
+                $dashboardVariants = array_filter(array_map(DashboardVariants::suffix(...), $variantLabels));
                 foreach ($images as &$image) {
                     if (empty($image['catalog_url'])) {
                         $disk = Storage::disk('local');
@@ -79,7 +85,16 @@ class CatalogProductSheet extends AutogenesiProduct
                     $previousUrl = $previousImages->get($image['sha256'])['catalog_url'] ?? null;
                     if ($previousUrl && $previousUrl !== $image['catalog_url']) $replaced[$previousUrl] = $image['catalog_url'];
                     $gallery[] = $image['catalog_url'];
-                    if ($image['dashboard_selected'] ?? false) $dashboards[] = ['url' => $image['catalog_url'], 'variant' => null, 'shopify_file_reference' => $image['shopify_file_reference'] ?? null];
+                    if ($image['dashboard_selected'] ?? false) {
+                        $previous = $previousDashboards->get($image['original']['catalog_url'] ?? $previousUrl ?? $image['catalog_url']);
+                        $dashboard = [
+                            'url' => $image['catalog_url'],
+                            'variant' => $previous['variant'] ?? null,
+                            'shopify_file_reference' => $image['shopify_file_reference'] ?? null,
+                        ];
+                        $dashboard['variant'] = DashboardVariants::fromPhoto($dashboard, $dashboardVariants, $image);
+                        $dashboards[] = $dashboard;
+                    }
                 }
                 unset($image);
                 $meta['product_sheet_images'] = $images; $meta['gallery_images'] = $gallery; $meta['original_dashboard_images'] = $dashboards;

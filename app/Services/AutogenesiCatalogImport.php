@@ -65,6 +65,7 @@ class AutogenesiCatalogImport
                 $images = $source->images;
                 $gallery = [];
                 $dashboard = [];
+                $dashboardVariants = array_filter(array_map(DashboardVariants::suffix(...), array_column($source->variants, 'label')));
                 $selectedDashboard = array_column(AutogenesiImageLayout::dashboards($source), 'sha256');
                 foreach ($images as &$image) {
                     $path = $local->path($image['path']);
@@ -89,7 +90,9 @@ class AutogenesiCatalogImport
                     $url = '/storage/'.$target;
                     $gallery[] = $url;
                     if (in_array($image['sha256'], $selectedDashboard, true)) {
-                        $dashboard[] = ['url' => $url, 'variant' => $image['variant'] ?? null, 'shopify_file_reference' => $image['shopify_file_reference'] ?? null];
+                        $photo = ['url' => $url, 'shopify_file_reference' => $image['shopify_file_reference'] ?? null];
+                        $photo['variant'] = DashboardVariants::fromPhoto($photo, $dashboardVariants, $image);
+                        $dashboard[] = $photo;
                     }
                 }
                 unset($image);

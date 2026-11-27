@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ConfiguratorProduct;
 use App\Models\InstallationZone;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Str;
 
 class WhatsAppQuote
@@ -196,8 +197,17 @@ class WhatsAppQuote
             $quote['subtotal_amount'] >= 90000 => 'Vip', $quote['subtotal_amount'] >= 50000 => 'Pro',
             $quote['subtotal_amount'] >= 30000 => 'Base', default => null,
         };
-        $cart = $variant?->shopify_variant_id && ! str_contains($quote['discount_label'] ?? '', 'Offerta')
-            ? $store.($locale === 'es' ? '' : '/'.$locale).'/cart/'.$variant->shopify_variant_id.':1'.($discount ? '?discount='.$discount : '') : null;
+        $shopifyId = null;
+        if ($variant && preg_match('/^\d+$/', (string) $variant->shopify_variant_id)
+            && ! str_contains($quote['discount_label'] ?? '', 'Offerta')) {
+            try {
+                $sync = app(ShopifyIdSync::class)->sync($product->load('variants'), true, $variant->id);
+                $shopifyId = $sync['selected_variant_id'] ?? null;
+            } catch (ConnectionException) {
+                $shopifyId = null;
+            }
+        }
+        $cart = $shopifyId ? $store.($locale === 'es' ? '' : '/'.$locale).'/cart/'.$shopifyId.':1'.($discount ? '?discount='.$discount : '') : null;
         $title = $product->localizedTitle($locale);
         $vehicle = $context['vehicle'];
         $lines = [$copy[0].' — '.(($context['universal'] ?? false) ? 'Universal' : $vehicle['brand'].' '.$vehicle['model'].' '.$vehicle['year']), $title];

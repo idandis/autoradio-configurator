@@ -27,6 +27,7 @@
         .details h2 { margin: 0 0 4px; font-size: 15px; }
         .details p { margin: 3px 0; }
         .issuer { text-align: right; }
+        .issuer .fiscal-holder { font-size: 0.9em; }
         .date { margin: 14px 0; font-size: 13px; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; background: #fff; color: #292727; }
         .table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -56,6 +57,8 @@
         .service-amount-notice { margin: 5px 0 0; font-size: 9px; line-height: 1.4; color: #292727; break-inside: avoid; page-break-inside: avoid; }
         footer { margin: 12px -12mm 0; padding: 18px 12mm; background: #0067a9; color: #fff; text-align: center; font-size: 7px; font-weight: 700; letter-spacing: 1.2px; break-inside: avoid; page-break-inside: avoid; }
         .screen-actions { display: none; }
+        .archive-actions { display: flex; justify-content: flex-end; padding: 0 0 12px; }
+        .invoice .quote-only { display: none; }
         @media screen and (max-width: 700px) {
             body { padding: 14px; font-size: 14px; background: #f4f4f4; }
             .screen-actions { position: relative; display: flex; justify-content: center; padding: 0 0 12px; }
@@ -111,7 +114,7 @@
 </head>
 <body>
 <div class="screen-actions"><button type="button" class="cart" aria-label="Cart" onclick="window.parent.postMessage({type:'autoradio:return-to-cart'}, '/')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.2 10.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L20.5 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg></button><button type="button" class="configurator" aria-label="Configurator" onclick="window.parent.postMessage({type:'autoradio:return-to-configurator'}, '/')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><button type="button" onclick="window.parent.postMessage({type:'autoradio:print-quote'}, '/')">{{print_button}}</button></div>
-<main class="page">
+<main class="page {{invoice_class}}">
     <header class="header">
         <div class="brand">
             <img src="{{origin}}{{logo_path}}" alt="AutoRadioCanario">
@@ -123,6 +126,7 @@
         <div class="quote-title">
             <h1>{{quote_title}}</h1>
             <div>{{number_label}}: {{reference}}</div>
+            {{invoice_references}}
         </div>
     </header>
     {{vehicle_image}}
@@ -130,25 +134,26 @@
         <div>
             <h2>{{client_label}}:</h2>
             {{client_name}}
+            {{client_tax_details}}
             {{client_phone}}
             {{client_email}}
             <p>{{vehicle_label}}: {{vehicle}}</p>
         </div>
         <div class="issuer">
-            <h2>{{issuer_label}}:</h2>
-            <p><strong>{{business_name}}</strong></p>
-            <p>Avenida Mencey 49</p>
-            <p>35120 Mogán (Las Palmas)</p>
+            {{issuer_heading}}
+            {{issuer_tax_details}}
+            {{issuer_address}}
             <p>{{email}}</p>
             <p>{{phone}}</p>
         </div>
     </section>
     <p class="date"><strong>{{date_label}}:</strong> {{date}}</p>
+    {{operation_date}}
     <div class="table-scroll"><table>
         <thead><tr><th>{{description_label}}</th><th>{{quantity_label}}</th><th>{{unit_price_label}}</th><th>{{amount_label}}</th></tr></thead>
         <tbody>{{rows}}</tbody>
     </table></div>
-    <section class="notes">
+    <section class="notes quote-only">
         <strong>{{includes_label}}:</strong>
         <ul>{{included_items}}</ul>
         {{customs_notes}}
@@ -156,7 +161,8 @@
         {{installation_notice}}
         {{checkout_link}}
     </section>
-    <section class="totals">
+    {{invoice_notes}}
+    <section class="totals quote-only">
         <div class="total-row"><div>{{products_label}}</div><div class="amount">{{products_total}}</div></div>
         {{discount_row}}
         {{installation_row}}
@@ -164,7 +170,8 @@
         <div class="total-row"><div>{{estimated_label}}</div><div class="amount">{{estimated_total}}</div></div>
         <div class="total-row"><div>{{online_label}}</div><div class="amount">{{online_total}}</div></div>
     </section>
-    <p class="shipping-notice">{{shipping_notice}}</p>
+    {{invoice_totals}}
+    <p class="shipping-notice quote-only">{{shipping_notice}}</p>
     <footer><span>{{footer_email}}</span> <span>{{domain}}</span> <span>TEL./WHATSAPP: {{phone}}</span></footer>
 </main>
 </body>

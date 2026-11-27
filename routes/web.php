@@ -14,6 +14,7 @@ use App\Http\Controllers\DatabaseMigrationController;
 use App\Http\Controllers\DismissPostImportTasksController;
 use App\Http\Controllers\ImportedProductsController;
 use App\Http\Controllers\InstallationZonesController;
+use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\ItalianCheckoutController;
 use App\Http\Controllers\ItalianCheckoutMaintenanceController;
 use App\Http\Controllers\ItalianOrdersController;
@@ -242,6 +243,7 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::post('/autogenesi/{product}/variants', [AutogenesiController::class, 'storeVariant'])->whereNumber('product')->name('autogenesi.store-variant');
     Route::delete('/autogenesi/{product}/variants', [AutogenesiController::class, 'destroyVariant'])->whereNumber('product')->name('autogenesi.destroy-variant');
     Route::post('/autogenesi/{product}/dashboard-image', [AutogenesiController::class, 'generateDashboard'])->whereNumber('product')->middleware('throttle:autogenesi')->name('autogenesi.dashboard-image');
+    Route::post('/autogenesi/{product}/standard-accessories', [AutogenesiController::class, 'generateStandardAccessories'])->whereNumber('product')->middleware('throttle:autogenesi')->name('autogenesi.standard-accessories');
     Route::patch('/autogenesi/{product}/images/layout', [AutogenesiController::class, 'imageLayout'])->whereNumber('product')->name('autogenesi.image-layout');
     Route::get('/autogenesi/{product}/images/{index}', [AutogenesiController::class, 'image'])->whereNumber(['product', 'index'])->name('autogenesi.image');
     Route::delete('/autogenesi/{product}/images/{index}', [AutogenesiController::class, 'removeImage'])->whereNumber(['product', 'index'])->name('autogenesi.remove-image');
@@ -259,6 +261,10 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::post('/autogenesi/{product}/images/{index}/upscale', [AutogenesiController::class, 'editImage'])->whereNumber(['product', 'index'])->name('autogenesi.upscale-image');
     Route::post('/autogenesi/{product}/images/{index}/restore', [AutogenesiController::class, 'editImage'])->whereNumber(['product', 'index'])->name('autogenesi.restore-image');
     Route::get('/autogenesi/{product}/export', [AutogenesiController::class, 'export'])->whereNumber('product')->name('autogenesi.export');
+    Route::get('/customers/invoices', [InvoiceController::class, 'index'])->name('customers.invoices.index');
+    Route::post('/customers/invoices/preview', [InvoiceController::class, 'preview'])->middleware('throttle:30,1')->name('customers.invoices.preview');
+    Route::post('/customers/invoices', [InvoiceController::class, 'store'])->middleware('throttle:20,1')->name('customers.invoices.store');
+    Route::get('/customers/invoices/{invoice}', [InvoiceController::class, 'show'])->whereNumber('invoice')->name('customers.invoices.show');
     Route::get('/customers', [CustomersController::class, 'index'])->name('customers.index');
     Route::post('/customers/import', [CustomersController::class, 'import'])->name('customers.import');
     Route::post('/customers/import-orders', [CustomersController::class, 'importOrders'])->name('customers.import-orders');
@@ -303,7 +309,7 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::get('/imported-products/{product}/sheet/export', [\App\Http\Controllers\CatalogProductSheetController::class, 'export'])->whereNumber('product')->name('imported-products.sheet.export');
     foreach ([
         ['post', '/stop-processing', 'stop-processing'], ['post', '/description-link', 'description-link'], ['post', '/reimport-images', 'reimport-images'], ['patch', '', 'update'], ['post', '/variants', 'store-variant'], ['delete', '/variants', 'destroy-variant'],
-        ['post', '/dashboard-image', 'dashboard-image'], ['patch', '/images/layout', 'image-layout'], ['post', '/images', 'upload-images'],
+        ['post', '/dashboard-image', 'dashboard-image'], ['post', '/standard-accessories', 'standard-accessories'], ['patch', '/images/layout', 'image-layout'], ['post', '/images', 'upload-images'],
         ['get', '/images/{index}', 'image'], ['delete', '/images/{index}', 'remove-image'],
         ['post', '/images/{index}/ai', 'edit-image'], ['post', '/images/{index}/white', 'white-image'], ['post', '/images/{index}/upscale', 'upscale-image'], ['post', '/images/{index}/clean-ai', 'clean-ai-image'], ['post', '/images/{index}/restore', 'restore-image'],
         ['post', '/images/{index}/paint', 'paint-image'], ['post', '/images/{index}/crop', 'crop-image'],
