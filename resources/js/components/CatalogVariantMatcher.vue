@@ -153,11 +153,11 @@ async function attempt() {
     } catch (e) { error.value = e instanceof Error ? e.message : 'Abbinamento non riuscito.'; }
     finally { busy.value = false; }
 }
-async function recreate() {
+async function recreate(same = false) {
     if (busy.value || !comparison.value) return;
     busy.value = true; error.value = ''; message.value = ''; selected.value = null; adding.value = false;
     try {
-        const data = await request(`/imported-products/${props.productId}/supplier-variants/recreate`, previewUrl.value ? { source_url: previewUrl.value } : {});
+        const data = await request(`/imported-products/${props.productId}/supplier-variants/${same ? 'recreate-same' : 'recreate'}`, previewUrl.value ? { source_url: previewUrl.value } : {});
         comparison.value.app = data.app;
         sortApp();
         message.value = data.message;
@@ -186,7 +186,8 @@ async function createVersion() {
                 <button v-if="allowReplacement" type="button" :disabled="busy" class="shrink-0 rounded border border-sky-400/50 bg-sky-400/10 px-3 py-2 text-sm" @click="showReplacement = !showReplacement">Aggiorna nuovo link</button>
                 <button v-if="opened && comparison" type="button" :disabled="busy" class="shrink-0 rounded border border-emerald-500/50 px-3 py-2 text-sm disabled:opacity-40" @click="adding = true; selected = null; newTitle = ''; message = ''">+ Aggiungi variante</button>
                 <button v-if="opened && comparison" type="button" :disabled="busy || !comparison.aliexpress.some(v => v.available)" class="shrink-0 rounded border border-sky-400/50 bg-sky-400/10 px-3 py-2 text-sm disabled:opacity-40" @click="attempt">Tenta abbinamento</button>
-                <button v-if="opened && comparison" type="button" :disabled="busy" class="shrink-0 rounded border border-amber-400 bg-amber-400/15 px-3 py-2 text-sm font-medium text-amber-200 disabled:opacity-40" @click="recreate">Ricrea varianti</button>
+                <button v-if="opened && comparison" type="button" :disabled="busy" class="shrink-0 rounded border border-amber-400 bg-amber-400/15 px-3 py-2 text-sm font-medium text-amber-200 disabled:opacity-40" @click="recreate()">Ricrea varianti</button>
+                <button v-if="opened && comparison" type="button" :disabled="busy" class="shrink-0 rounded border border-amber-400 bg-amber-400/15 px-3 py-2 text-sm font-medium text-amber-200 disabled:opacity-40" @click="recreate(true)">CREA UGUALE</button>
                 <button v-if="opened && comparison" type="button" :disabled="busy || !comparison.app.length" class="shrink-0 rounded border border-violet-400/50 bg-violet-400/10 px-3 py-2 text-sm disabled:opacity-40" @click="createVersion">Crea versione varianti</button>
                 <a v-if="supplierUrl" :href="supplierUrl" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 rounded border px-3 py-2 text-sm">Apri scheda fornitore AliExpress ↗</a>
                 <a v-if="opened && comparison" :href="`/imported-products/${productId}/sheet`" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 rounded border px-3 py-2 text-sm">Apri scheda prodotto ↗</a>

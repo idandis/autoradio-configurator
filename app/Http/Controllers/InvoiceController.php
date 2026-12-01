@@ -22,10 +22,10 @@ class InvoiceController extends Controller
         ]);
     }
 
-    private function validatedInvoice(Request $request): array
+    private function validatedInvoice(Request $request, bool $requireRequestId = true): array
     {
         $data = $request->validate([
-            'request_id' => ['required', 'uuid'],
+            'request_id' => [$requireRequestId ? 'required' : 'sometimes', 'uuid'],
             'issued_on' => ['required', 'date_format:Y-m-d'],
             'client_name' => ['required', 'string', 'max:150'],
             'order_reference' => ['nullable', 'string', 'max:150'],
@@ -101,5 +101,29 @@ class InvoiceController extends Controller
         return response($document->render($invoice, standalone: true))
             ->header('Content-Type', 'text/html; charset=UTF-8')
             ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function edit(Invoice $invoice): Response
+    {
+        return Inertia::render('Invoices/Edit', [
+            'invoice' => $invoice->only('id', 'number', 'issued_on', 'client_name', 'order_reference', 'total_cents', 'details'),
+        ]);
+    }
+
+    public function update(Request $request, Invoice $invoice): \Illuminate\Http\RedirectResponse
+    {
+        $data = $this->validatedInvoice($request, false);
+        unset($data['request_id']);
+        $data['details']['issuer'] = $invoice->details['issuer'] ?? InvoiceDocument::ISSUER;
+        $invoice->update($data);
+
+        return to_route('customers.invoices.edit', $invoice)->with('success', 'Fattura aggiornata.');
+    }
+
+    public function destroy(Invoice $invoice): \Illuminate\Http\RedirectResponse
+    {
+        $invoice->delete();
+
+        return to_route('customers.invoices.index');
     }
 }

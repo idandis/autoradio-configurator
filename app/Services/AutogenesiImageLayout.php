@@ -82,17 +82,23 @@ class AutogenesiImageLayout
                             if ($stem === '') throw ValidationException::withMessages(['layout' => 'Inserisci un nome file valido.']);
                             $name = $stem.'.'.$ext;
                             if ($product instanceof CatalogProductSheet) {
-                                if (! $old || ! Storage::disk('public')->exists($old)) {
-                                    throw ValidationException::withMessages(['layout' => 'Foto pubblica non disponibile: caricala nel catalogo prima di rinominarla.']);
-                                }
-                                $target = dirname($old).'/'.$name;
                                 $public = Storage::disk('public');
+                                if ($old && ! $public->exists($old)) {
+                                    throw ValidationException::withMessages(['layout' => 'Foto pubblica non disponibile.']);
+                                }
+                                $target = ($old ? dirname($old) : 'autogenesi/catalog/catalog-'.$current->id).'/'.$name;
                                 if ($target !== $old) {
-                                    if ($public->exists($target) && hash_file('sha256', $public->path($target)) !== hash_file('sha256', $public->path($old))) {
+                                    if ($public->exists($target) && hash_file('sha256', $public->path($target)) !== hash_file('sha256', $path)) {
                                         throw ValidationException::withMessages(['layout' => 'Esiste già una foto diversa con questo nome.']);
                                     }
-                                    if (! $public->exists($target) && ! $public->copy($old, $target)) {
-                                        throw ValidationException::withMessages(['layout' => 'Impossibile rinominare la foto pubblica.']);
+                                    if (! $public->exists($target)) {
+                                        $stream = fopen($path, 'rb');
+                                        try {
+                                            $saved = $public->put($target, $stream);
+                                        } finally {
+                                            fclose($stream);
+                                        }
+                                        if (! $saved) throw ValidationException::withMessages(['layout' => 'Impossibile salvare la foto pubblica.']);
                                     }
                                     $image['catalog_url'] = '/storage/'.$target;
                                     $oldPath = $old;

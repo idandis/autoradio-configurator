@@ -99,4 +99,74 @@ class InvoiceTest extends TestCase
         $this->get(route('customers.invoices.index'))->assertForbidden();
         $this->postJson(route('customers.invoices.store'), [])->assertForbidden();
     }
+
+    public function test_only_admin_can_delete_an_invoice(): void
+    {
+        $invoice = Invoice::create([
+            'number' => 'F20261126-001',
+            'request_id' => (string) Str::uuid(),
+            'client_name' => 'Cliente',
+            'issued_on' => '2026-11-26',
+            'total_cents' => 10000,
+            'details' => [],
+        ]);
+
+        $this->actingAs(User::factory()->create(['is_admin' => false]));
+        $this->delete(route('customers.invoices.destroy', $invoice))->assertForbidden();
+        $this->assertDatabaseHas('invoices', ['id' => $invoice->id]);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->delete(route('customers.invoices.destroy', $invoice))
+            ->assertRedirect(route('customers.invoices.index'));
+        $this->assertDatabaseMissing('invoices', ['id' => $invoice->id]);
+        $this->get(route('customers.invoices.show', $invoice))->assertNotFound();
+    }
+
+    public function test_admin_can_edit_invoice_and_reprint_updated_pdf(): void
+    {
+        $invoice = Invoice::create([
+            'number' => 'F20261126-001',
+            'request_id' => (string) Str::uuid(),
+            'client_name' => 'Cliente',
+            'issued_on' => '2026-11-26',
+            'total_cents' => 10000,
+            'details' => [
+                'tax_id' => 'B00000000', 'address' => 'Calle Uno', 'postal_code' => '28001',
+                'city' => 'Madrid', 'province' => 'Madrid', 'country' => 'España',
+                'destination' => 'outside', 'tax' => 'IVA', 'rate' => 21,
+                'shipping_cents' => 0,
+                'items' => [['code' => 'RADIO', 'description' => 'Autorradio', 'quantity' => 1, 'unit_cents' => 10000]],
+            ],
+        ]);
+        $payload = [
+            'issued_on' => '2026-11-27',
+            'client_name' => 'Cliente corregido',
+            'order_reference' => '#456',
+            'details' => [
+                ...$invoice->details,
+                'tax_note' => "El importe incluye el producto y los servicios de gestión, coordinación y asistencia prestados por AutoRadioCanario\n\nRégimen fiscal: comerciante minorista. Operación exenta de IGIC.",
+                'items' => [['code' => 'RADIO', 'description' => 'Pantalla Android', 'quantity' => 2, 'unit_cents' => 7500]],
+            ],
+        ];
+
+        $this->actingAs(User::factory()->create(['is_admin' => false]));
+        $this->get(route('customers.invoices.edit', $invoice))->assertForbidden();
+        $this->put(route('customers.invoices.update', $invoice), $payload)->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->get(route('customers.invoices.edit', $invoice))->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Invoices/Edit')->where('invoice.number', $invoice->number)->etc());
+        $this->put(route('customers.invoices.update', $invoice), $payload)
+            ->assertRedirect(route('customers.invoices.edit', $invoice));
+
+        $invoice->refresh();
+        $this->assertSame('F20261126-001', $invoice->number);
+        $this->assertSame('Cliente corregido', $invoice->client_name);
+        $this->assertSame(15000, $invoice->total_cents);
+        $html = $this->get(route('customers.invoices.show', $invoice))
+            ->assertOk()->assertSee('Pantalla Android')->assertSee('150,00 €')
+            ->assertSee('Modifica PDF')->assertSee('27/11/2026')->getContent();
+        $this->assertSame(1, substr_count($html, 'El importe incluye el producto y los servicios de gestión, coordinación y asistencia prestados por AutoRadioCanario'));
+        $this->assertStringContainsString("AutoRadioCanario<br />\n<br />\nRégimen fiscal", $html);
+    }
 }

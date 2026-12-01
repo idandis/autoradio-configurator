@@ -150,4 +150,30 @@ class RadioVariantConfigurationMatchTest extends TestCase
         $this->assertSame('1', $eight->fresh()->meta['source_sku_id']);
         $this->assertSame('2G 32G', $s->recreatedVariantName('V2 (2G 32G)'));
     }
+
+    public function test_srnubi_codes_recreate_and_match_variants_without_confusing_model_letters_with_versions(): void
+    {
+        $s = app(CatalogPriceUpdater::class);
+        $models = [
+            'G20-C' => '8Core 4G 64G', 'G20-D' => '8Core 6G 128G',
+            'G20-E' => '8Core 8G 128G', 'G20-F' => '8Core 8G 256G',
+            'T10' => '8Core 4G 32G', 'TS18' => '8Core 2G 32G',
+            'T3L Plus' => '4Core 2G 32G', 'T6C' => '4Core 2G 64G',
+            'T3L' => '4Core 1G 32G', 'K3' => '4Core 1G 16G',
+        ];
+
+        foreach ($models as $code => $name) {
+            $offers = $s->offers($this->raw('Srnubi', [$code]), '123');
+            $this->assertSame(RadioVariantConfigurations::SRNUBI_PROFILE, $offers[0]['configuration_profile']);
+            $this->assertSame($name, $s->recreatedVariantName($code, $offers[0]['configuration_profile']), $code);
+            $p = $this->product();
+            $v = $p->variants()->create(['title' => $name, 'price' => 100]);
+            $this->assertSame(0, $s->apply($p->id, $offers, null, null, true, true)['skipped'], $code);
+            $this->assertSame(app(RadioVariantConfigurations::class)->code($code), $v->fresh()->meta['price_update']['configuration_code']);
+        }
+
+        $this->assertNull($s->variantVersion('G20-C'));
+        $this->assertNull($s->recreatedVariantName('G20-C'));
+        $this->assertNull(app(RadioVariantConfigurations::class)->profile($this->raw('Other brand', ['G20-C'])));
+    }
 }

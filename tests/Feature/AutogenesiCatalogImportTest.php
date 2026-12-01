@@ -406,6 +406,34 @@ class AutogenesiCatalogImportTest extends TestCase
         $this->get($new)->assertOk();
     }
 
+    public function test_catalog_dashboard_filename_copies_a_shopify_photo_to_a_named_public_file(): void
+    {
+        $draft = $this->draft();
+        $this->post('/autogenesi/'.$draft->id.'/import-configurator')->assertSessionHasNoErrors();
+        $p = ConfiguratorProduct::firstOrFail();
+        $images = \App\Models\CatalogProductSheet::fromCatalog($p)->images;
+        $image = $images[1];
+        $remote = 'https://cdn.shopify.com/s/files/test/cruscotto.png';
+        Storage::disk('local')->put($image['path'], Storage::disk('local')->get($draft->images[1]['path']));
+        $images[1]['catalog_url'] = $remote;
+        $images[1]['source_url'] = $remote;
+        $meta = $p->meta;
+        $meta['product_sheet_images'] = $images;
+        $meta['gallery_images'][1] = $remote;
+        $meta['original_dashboard_images'][0]['url'] = $remote;
+        $p->update(['meta' => $meta]);
+
+        $this->patch('/imported-products/'.$p->id.'/sheet/images/layout', [
+            'reference_image_id' => $image['sha256'], 'shopify_file_reference' => 'Hyundai-i30-A',
+        ])->assertSessionHasNoErrors();
+
+        $p->refresh();
+        $new = '/storage/autogenesi/catalog/catalog-'.$p->id.'/Hyundai-i30-A.png';
+        $this->assertSame($new, $p->meta['original_dashboard_images'][0]['url']);
+        $this->assertSame('Hyundai-i30-A.png', $p->meta['original_dashboard_images'][0]['shopify_file_reference']);
+        Storage::disk('public')->assertExists(substr($new, 9));
+    }
+
     public function test_dashboard_filename_cannot_overwrite_a_different_photo(): void
     {
         $draft = $this->draft();

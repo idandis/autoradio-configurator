@@ -688,6 +688,29 @@ class CatalogVariantMatchTest extends TestCase
         $this->assertSame('https://es.aliexpress.com/item/123.html', $p->fresh()->meta['source_url']);
     }
 
+    public function test_crea_uguale_keeps_supplier_names_without_china_mainland(): void
+    {
+        $p = $this->product();
+        $old = $p->variants()->create(['title' => 'Old', 'price' => 900]);
+        $rows = [
+            ['101', 'Q3 RMC version 12.3 · China Mainland', '120.00'],
+            ['102', 'Q3 HN mmi 3g 12.3 · China Mainland', '100.00'],
+            ['103', 'Q3 RMC version 12.3 · China Mainland', '130.00'],
+            ['104', 'QS8 360 · China Mainland', '140.00'],
+        ];
+        $raw = ['ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => array_map(fn ($r) => [
+            'sku_id' => $r[0], 'sku_price' => $r[2], 'currency_code' => 'EUR',
+            'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['sku_property_id' => 14, 'sku_property_value' => $r[1]]]],
+        ], $rows)]];
+        $this->mock(AutogenesiAliExpressApi::class, fn ($m) => $m->shouldReceive('product')->once()->andReturn($raw));
+
+        $this->postJson(route('supplier-variants.recreate-same', $p))->assertOk()->assertJsonPath('created', 2)->assertJsonPath('excluded', 2);
+        $this->assertDatabaseMissing('configurator_variants', ['id' => $old->id]);
+        $this->assertSame(['Q3 HN mmi 3g 12.3', 'Q3 RMC version 12.3'], $p->variants()->orderBy('id')->pluck('title')->all());
+        $this->assertSame('101', $p->variants()->where('title', 'Q3 RMC version 12.3')->firstOrFail()->meta['source_sku_id']);
+        $this->assertSame('213.00', $p->fresh()->price_min);
+    }
+
     public function test_recreate_keeps_existing_shopify_variant_identity_for_same_supplier_sku(): void
     {
         $p = $this->product();

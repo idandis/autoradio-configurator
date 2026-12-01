@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { ref } from 'vue';
 
 defineProps<{
     invoices: {
@@ -10,6 +11,15 @@ defineProps<{
 }>();
 
 const euros = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+const deleting = ref<number | null>(null);
+const remove = (invoice: { id: number; number: string }) => {
+    if (!window.confirm(`Eliminare definitivamente la fattura ${invoice.number} dal database?`)) return;
+    deleting.value = invoice.id;
+    router.delete(`/customers/invoices/${invoice.id}`, {
+        preserveScroll: true,
+        onFinish: () => { deleting.value = null; },
+    });
+};
 </script>
 
 <template>
@@ -28,6 +38,7 @@ const euros = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR
                         <th class="p-3">Cliente</th>
                         <th class="p-3">Ordine</th>
                         <th class="p-3 text-right">Totale</th>
+                        <th class="p-3 text-right">Azioni</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -37,8 +48,12 @@ const euros = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR
                         <td class="p-3">{{ invoice.client_name }}</td>
                         <td class="p-3">{{ invoice.order_reference || '—' }}</td>
                         <td class="whitespace-nowrap p-3 text-right">{{ euros.format(invoice.total_cents / 100) }}</td>
+                        <td class="whitespace-nowrap p-3 text-right">
+                            <Link :href="`/customers/invoices/${invoice.id}/edit`" class="mr-2 inline-flex rounded border border-sidebar-border px-3 py-1 hover:bg-accent">Modifica PDF</Link>
+                            <button type="button" :disabled="deleting !== null" class="rounded border border-red-600 px-3 py-1 text-red-500 disabled:opacity-50" @click="remove(invoice)">Elimina</button>
+                        </td>
                     </tr>
-                    <tr v-if="!invoices.data.length"><td colspan="5" class="p-3">Nessuna fattura</td></tr>
+                    <tr v-if="!invoices.data.length"><td colspan="6" class="p-3">Nessuna fattura</td></tr>
                 </tbody>
             </table>
         </div>

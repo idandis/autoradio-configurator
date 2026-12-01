@@ -264,7 +264,10 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::get('/customers/invoices', [InvoiceController::class, 'index'])->name('customers.invoices.index');
     Route::post('/customers/invoices/preview', [InvoiceController::class, 'preview'])->middleware('throttle:30,1')->name('customers.invoices.preview');
     Route::post('/customers/invoices', [InvoiceController::class, 'store'])->middleware('throttle:20,1')->name('customers.invoices.store');
+    Route::get('/customers/invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->whereNumber('invoice')->name('customers.invoices.edit');
+    Route::put('/customers/invoices/{invoice}', [InvoiceController::class, 'update'])->whereNumber('invoice')->name('customers.invoices.update');
     Route::get('/customers/invoices/{invoice}', [InvoiceController::class, 'show'])->whereNumber('invoice')->name('customers.invoices.show');
+    Route::delete('/customers/invoices/{invoice}', [InvoiceController::class, 'destroy'])->whereNumber('invoice')->name('customers.invoices.destroy');
     Route::get('/customers', [CustomersController::class, 'index'])->name('customers.index');
     Route::post('/customers/import', [CustomersController::class, 'import'])->name('customers.import');
     Route::post('/customers/import-orders', [CustomersController::class, 'importOrders'])->name('customers.import-orders');
@@ -293,6 +296,7 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::post('/imported-products/{product}/supplier-variants/create-version', [\App\Http\Controllers\CatalogVariantMatchController::class, 'createVersion'])->name('supplier-variants.create-version');
     Route::post('/imported-products/{product}/supplier-variants/attempt', [\App\Http\Controllers\CatalogVariantMatchController::class, 'attempt'])->middleware('throttle:10,1')->name('supplier-variants.attempt');
     Route::post('/imported-products/{product}/supplier-variants/recreate', [\App\Http\Controllers\CatalogVariantMatchController::class, 'recreate'])->middleware('throttle:10,1')->name('supplier-variants.recreate');
+    Route::post('/imported-products/{product}/supplier-variants/recreate-same', [\App\Http\Controllers\CatalogVariantMatchController::class, 'recreateSame'])->middleware('throttle:10,1')->name('supplier-variants.recreate-same');
     Route::post('/imported-products/{product}/variants/{variant}/supplier-match', [\App\Http\Controllers\CatalogVariantMatchController::class, 'store'])->middleware('throttle:10,1')->name('supplier-variants.match');
     Route::post('/imported-products/{product}/variants/{variant}/reprice', [\App\Http\Controllers\CatalogVariantMatchController::class, 'reprice'])->name('supplier-variants.reprice');
     Route::delete('/imported-products/{product}/variants/{variant}/supplier-match', [\App\Http\Controllers\CatalogVariantMatchController::class, 'destroy'])->name('supplier-variants.destroy');

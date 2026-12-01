@@ -1,0 +1,20 @@
+{
+  "products_translated": 51,
+  "titles_translated": 6,
+  "local_products": {
+    "screen": 460,
+    "camera": 118,
+    "speaker": 18
+  },
+  "missing_translations": 0,
+  "missing_vehicle_images": 0,
+  "new_images": 4,
+  "reused_images": 5,
+  "spanish_sources_unchanged": true,
+  "html_tags_preserved": true,
+  "new_translation_numeric_sequences_preserved": true,
+  "tests": 27,
+  "assertions": 1763,
+  "upload_files": 22,
+  "zip_matches_workspace": true
+}

@@ -53,6 +53,11 @@ class CatalogProductSheetController extends Controller
             abort_unless($im, 404);
             $this->materialize($im);
         }
+        if ($action === 'image-layout' && filled($request->input('shopify_file_reference')) && !str_starts_with((string) $request->input('shopify_file_reference'), 'gid://')) {
+            $id = $request->input('reference_image_id', $request->input('dashboard_image_id'));
+            $im = $id ? collect($p->images)->firstWhere('sha256', $id) : collect($p->images)->firstWhere('dashboard_selected', true);
+            if ($im && !str_starts_with((string) ($im['catalog_url'] ?? ''), '/storage/')) $this->materialize($im);
+        }
         return app()->call([app(AutogenesiController::class), $methods[$action]], ['request' => $request, 'product' => $p, 'index' => $index]);
     }
 

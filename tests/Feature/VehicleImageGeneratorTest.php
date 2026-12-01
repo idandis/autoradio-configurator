@@ -11,6 +11,36 @@ class VehicleImageGeneratorTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_november_27_vehicle_images_cover_requested_years(): void
+    {
+        $resolver = app(\App\Services\VehicleImageResolver::class);
+        foreach ([
+            ['ALFA ROMEO', 'Brera', 2005, 2011, 'alfa-romeo-brera-2005-2011.webp'],
+            ['FIAT', 'Doblo', 2011, 2015, 'fiat-doblo-2011-2015.webp'],
+            ['CITROEN', 'Jumper', 2006, 2024, 'citroen-jumper-2006-2024.webp'],
+            ['RENAULT', 'Symbol', 2012, 2017, 'renault-symbol-2012-2017.webp'],
+            ['LADA', 'Xray', 2012, 2017, 'lada-xray-2012-2017.webp'],
+            ['FORD', 'Kuga', 2012, 2019, 'ford-kuga-2012-2019.webp'],
+            ['CITROEN', 'C4 grand picasso', 2006, 2013, 'citroen-c4-grand-picasso-2006-2013.webp'],
+            ['RENAULT', 'Logan', 2012, 2019, 'renault-logan-2012-2019.webp'],
+            ['VOLKSWAGEN', 'Polo 5', 2008, 2020, 'volkswagen-polo-5-2008-2020.webp'],
+        ] as [$brand, $model, $from, $to, $file]) {
+            $this->assertSame(IMAGETYPE_WEBP, exif_imagetype(public_path('images/vehicles-dark/'.$file)));
+            foreach (range($from, $to) as $year) {
+                $this->assertSame($file, $resolver->resolveFilename($brand, $model, $year, [$file]));
+            }
+            ConfiguratorProduct::create([
+                'handle' => pathinfo($file, PATHINFO_FILENAME), 'category' => 'screen',
+                'title' => 'Radio', 'title_it' => 'Radio', 'title_en' => 'Radio',
+                'brand' => $brand, 'model' => $model, 'year_from' => $from, 'year_to' => $to,
+            ]);
+        }
+        $this->assertCount(0, app(VehicleImageGenerator::class)->missingVehicles());
+        $this->actingAs(\App\Models\User::factory()->create(['is_admin' => true]));
+        $this->get(route('dashboard'))->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('postImportTasks.imageCount', 0));
+    }
+
     public function test_partner_and_combo_images_clear_multibrand_dashboard_tasks(): void
     {
         \Illuminate\Support\Facades\Http::preventStrayRequests();

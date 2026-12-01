@@ -122,10 +122,6 @@ const applyAutomaticScene = (mask: File) => {
 const layout = useForm({});
 const dashboard = useForm({});
 const accessories = useForm({});
-const generateDashboard = () => {
-    if (!selected.value || accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing.value) return;
-    dashboard.post(`${sheetUrl(selected.value.id)}/dashboard-image`, { headers: sheetHeaders(), preserveScroll: true });
-};
 const createAccessories = () => {
     if (!selected.value || accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing.value) return;
     accessories.post(`${sheetUrl(selected.value.id)}/standard-accessories`, { headers: sheetHeaders(), preserveScroll: true });
@@ -335,14 +331,6 @@ const createComposition = async () => {
     }
 };
 onUnmounted(() => compositionRequest?.abort());
-const dashboardQuery = computed(() => {
-    const p = selected.value;
-    if (!p) return '';
-    const years = [p.year_from, ...(p.metadata.vehicle_compatibilities ?? []).map(v => v.year_from)].filter(y => Number.isInteger(Number(y)) && Number(y) > 1900);
-    const brand = p.brand.split('|')[0].trim();
-    const model = p.model.split('|')[0].trim().replace(/^\d+:/, '');
-    return `${brand} ${model} ${years.length ? Math.min(...years) : ''} INTERNI`.toUpperCase();
-});
 const automatic = props.search?.mode === 'best_price' && props.search.selected ? props.search : null;
 const importing = useForm({ source_url: props.directImport?.source_url ?? automatic?.selected?.source_url ?? '', brand: automatic?.vehicle.brand ?? '', model: automatic?.vehicle.model ?? '', year_from: (automatic?.vehicle.year_from ?? '') as number | string, year_to: (automatic?.vehicle.year_to ?? '') as number | string });
 const editing = useForm({ title: '', body_html: '', source_url: '', additional_source_urls: [] as string[], vehicles: [] as { brand: string; model: string; year_from: number; year_to: number }[], variants: [] as { sku: string; label: string; supplier_price: string; selling_price: string | null }[] });
@@ -771,14 +759,10 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
             </form>
             <div v-if="local" class="space-y-2">
                 <div class="flex flex-wrap gap-3">
-                    <button type="button" :disabled="accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing" class="rounded border px-3 py-2 text-sm disabled:opacity-50" @click="generateDashboard">{{ dashboard.processing ? 'Ricerca foto cruscotto in corso…' : 'Trova foto cruscotto originale' }}</button>
                     <button type="button" :disabled="accessories.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing || removing" class="rounded border px-3 py-2 text-sm disabled:opacity-50" @click="createAccessories">{{ accessories.processing ? 'Creazione accessori…' : 'Crea accessori' }}</button>
                 </div>
-                <p class="text-xs text-muted-foreground">Ricerca: {{ dashboardQuery }} · Importa una foto reale trovata online, da verificare.</p>
                 <p class="text-xs text-muted-foreground">Dieci accessori illustrativi: cablaggi RCA e alimentazione, cavi USB, antenne GPS e 4G, microfono e adattatore antenna. Verifica la dotazione effettiva del prodotto.</p>
-                <p v-if="dashboard.wasSuccessful" role="status" class="text-sm text-emerald-500">Foto reale del cruscotto aggiunta alle immagini. Verifica modello e fonte.</p>
                 <p v-if="accessories.wasSuccessful" role="status" class="text-sm text-emerald-500">Foto illustrativa degli accessori aggiunta.</p>
-                <p v-for="(error, key) in dashboard.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
                 <p v-for="(error, key) in accessories.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
             </div>
             <p v-for="(error, key) in layout.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>

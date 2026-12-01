@@ -84,14 +84,14 @@ class CatalogPriceUpdater
             [$ram, $rom] = $memory;
         } elseif (($memory = $this->mappedMemory($label, $source)) !== null) {
             [$ram, $rom] = $memory;
-        } elseif (in_array($profile, [RadioVariantConfigurations::PROFILE, RadioVariantConfigurations::SINOSMART_PROFILE], true)) {
+        } elseif (in_array($profile, [RadioVariantConfigurations::PROFILE, RadioVariantConfigurations::SINOSMART_PROFILE, RadioVariantConfigurations::SRNUBI_PROFILE], true)) {
             $resolved = app(RadioVariantConfigurations::class)->resolve($label, $profile, null, null);
             if (!$resolved['memory']) return null;
             [$ram, $rom] = $resolved['memory'];
         } else return null;
         if ($ram < 1 || $ram > 32 || $rom <= $ram) return null;
         $cores = $this->cores($label, $profile);
-        if (in_array($profile, [RadioVariantConfigurations::PROFILE, RadioVariantConfigurations::SINOSMART_PROFILE], true)) {
+        if (in_array($profile, [RadioVariantConfigurations::PROFILE, RadioVariantConfigurations::SINOSMART_PROFILE, RadioVariantConfigurations::SRNUBI_PROFILE], true)) {
             $resolved = app(RadioVariantConfigurations::class)->resolve($label, $profile, [$ram, $rom], $cores);
             if ($resolved['conflict']) return null;
             if ($cores === null) $cores = $resolved['cores'];
@@ -112,6 +112,7 @@ class CatalogPriceUpdater
 
     public function variantVersion(string $label): ?string
     {
+        $label = preg_replace('/(?<![A-Z0-9])G20[\s_-]?[CDEF](?![A-Z0-9])/iu', '', $label);
         if (preg_match('/-([A-Z])$/u', trim($label), $m)
             || preg_match('/\b(?:MODEL(?:LO)?|VERSION(?:E)?|TYPE|TIPO)\s*[-:]?\s*([A-Z])\b/iu', $label, $m)
             || preg_match('/\)\s*[- ]?\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)
@@ -137,7 +138,7 @@ class CatalogPriceUpdater
         if (($cores = $this->explicitCores($label)) !== null) return $cores;
         if (preg_match('/\bV1\s*[- ]?\s*(PRO|PLUS)\b/iu', $label, $m)) return strtoupper($m[1]) === 'PRO' ? 4 : 8;
         if ($profile === RadioVariantConfigurations::JUNSUN_PROFILE && preg_match('/\bV(?:[2-9]|[1-9]\d+)\b/iu', $label)) return 8;
-        if ($profile === RadioVariantConfigurations::SINOSMART_PROFILE) return app(RadioVariantConfigurations::class)->resolve($label, $profile, null, null)['cores'];
+        if (in_array($profile, [RadioVariantConfigurations::SINOSMART_PROFILE, RadioVariantConfigurations::SRNUBI_PROFILE], true)) return app(RadioVariantConfigurations::class)->resolve($label, $profile, null, null)['cores'];
         if ($profile === RadioVariantConfigurations::PROFILE && app(RadioVariantConfigurations::class)->code($label) === 'P1L') return null;
         if (preg_match('/^\s*([PS])\d[\pL\pN]*/iu', $label, $m)) return strtoupper($m[1]) === 'P' ? 4 : 8;
         return null;
@@ -230,6 +231,7 @@ class CatalogPriceUpdater
             if (!$this->isRadio($p)) throw new \RuntimeException('Questa regola prezzo è riservata alle autoradio. Camere e altre categorie escluse.');
             if (app(RadioVariantConfigurations::class)->knownBrand($p->title)) foreach ($offers as &$offer) $offer['configuration_profile'] ??= RadioVariantConfigurations::PROFILE;
             if (preg_match('/\bSINOSMART\b/i', $p->title.' '.json_encode($p->meta ?? []))) foreach ($offers as &$offer) $offer['configuration_profile'] ??= RadioVariantConfigurations::SINOSMART_PROFILE;
+            if (preg_match('/\bSRNUBI\b/i', $p->title.' '.json_encode($p->meta ?? []))) foreach ($offers as &$offer) $offer['configuration_profile'] ??= RadioVariantConfigurations::SRNUBI_PROFILE;
             if (preg_match('/\bJUNSUN\b/i', $p->title)) foreach ($offers as &$offer) $offer['configuration_profile'] ??= RadioVariantConfigurations::JUNSUN_PROFILE;
             unset($offer);
             $sources = $this->sources($p);

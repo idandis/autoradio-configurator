@@ -49,6 +49,12 @@ class TranslateConfiguratorProductDescriptions extends Command
             $catalog = is_array($catalog) ? $catalog : [];
             foreach ($categoryProducts->chunk(5) as $batch) {
                 $pending = $batch->filter(function ($product) use (&$catalog, $target, &$translated) {
+                    $text = html_entity_decode(strip_tags($product->body_html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if (preg_replace('/[\s\x{00A0}\x{200B}\x{FEFF}]+/u', '', $text) === '') {
+                        $product->update([$target => $product->body_html]);
+                        $translated++;
+                        return false;
+                    }
                     $entry = $catalog[$product->handle] ?? null;
                     if (is_array($entry) && is_string($entry['source'] ?? null)
                         && $this->normalizeSource($entry['source']) === $this->normalizeSource($product->body_html)

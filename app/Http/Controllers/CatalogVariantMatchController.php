@@ -306,8 +306,18 @@ class CatalogVariantMatchController extends Controller
 
     public function recreate(Request $request, ConfiguratorProduct $product, AutogenesiAliExpressApi $api, CatalogPriceUpdater $updater)
     {
+        return $this->recreateVariants($request, $product, $api, $updater, false);
+    }
+
+    public function recreateSame(Request $request, ConfiguratorProduct $product, AutogenesiAliExpressApi $api, CatalogPriceUpdater $updater)
+    {
+        return $this->recreateVariants($request, $product, $api, $updater, true);
+    }
+
+    private function recreateVariants(Request $request, ConfiguratorProduct $product, AutogenesiAliExpressApi $api, CatalogPriceUpdater $updater, bool $sameNames)
+    {
         abort_unless(app()->environment('local'), 403);
-        abort_unless($updater->isRadio($product), 422, 'Ricrea varianti è disponibile solo per le autoradio.');
+        abort_unless($updater->isRadio($product), 422, 'La ricreazione delle varianti è disponibile solo per le autoradio.');
         $input = $request->validate(['source_url' => 'nullable|string|url|max:2048']);
         $replacement = !empty($input['source_url']) ? $this->sourceId($input['source_url'], $updater) : null;
         $source = $replacement ?: ($updater->sources($product)[0] ?? null);
@@ -318,7 +328,9 @@ class CatalogVariantMatchController extends Controller
         if (isset($rows['sku_id'])) $rows = [$rows];
         $eligible = [];
         foreach ($offers as $offer) {
-            $name = $updater->recreatedVariantName($offer['label'], $offer['configuration_profile'] ?? null, $source);
+            $name = $sameNames
+                ? $this->supplierVariantName($offer['label'])
+                : $updater->recreatedVariantName($offer['label'], $offer['configuration_profile'] ?? null, $source);
             if ($offer['sku_id'] === '' || $name === null) continue;
             if (!isset($eligible[$name])
                 || (bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) > (bool) preg_match('/\bDVR\b/iu', $offer['label'])
@@ -327,12 +339,14 @@ class CatalogVariantMatchController extends Controller
                 $eligible[$name] = [...$offer, 'clean_name' => $name];
         }
         $eligible = array_values($eligible);
-        if (!$eligible) throw ValidationException::withMessages(['variants' => 'Nessuna variante con RAM, ROM e costo EUR verificabili. Le varianti attuali non sono state modificate.']);
+        if (!$eligible) throw ValidationException::withMessages(['variants' => $sameNames
+            ? 'Nessuna variante con nome e costo EUR verificabili. Le varianti attuali non sono state modificate.'
+            : 'Nessuna variante con RAM, ROM e costo EUR verificabili. Le varianti attuali non sono state modificate.']);
         foreach ($eligible as &$offer) $offer['quote'] = app(\App\Services\AutogenesiPrice::class)->quote($offer['cost']);
         unset($offer);
         usort($eligible, fn ($a, $b) => ((int) $a['quote']['selling_price'] <=> (int) $b['quote']['selling_price'])
             ?: ((float) $a['cost'] <=> (float) $b['cost']) ?: strcmp($a['sku_id'], $b['sku_id']));
-        $result = DB::transaction(function () use ($product, $updater, $replacement, $source, $rows, $eligible, $request) {
+        $result = DB::transaction(function () use ($product, $updater, $replacement, $source, $rows, $eligible, $request, $sameNames) {
             $p = $product->newQuery()->lockForUpdate()->findOrFail($product->id);
             abort_unless($updater->isRadio($p), 422);
             $old = $p->variants()->lockForUpdate()->get();
@@ -351,7 +365,7 @@ class CatalogVariantMatchController extends Controller
                     'meta' => ['variant_cost' => $quote['supplier_cost'], 'source_product_id' => $source, 'source_sku_id' => $offer['sku_id'],
                         'recreated_from_supplier' => true,
                         'supplier_variant_label' => $offer['label'],
-                        'supplier_match_manual' => ['user_id' => $request->user()->id, 'matched_at' => now()->toIso8601String(), 'method' => 'recreated'],
+                        'supplier_match_manual' => ['user_id' => $request->user()->id, 'matched_at' => now()->toIso8601String(), 'method' => $sameNames ? 'recreated_same' : 'recreated'],
                         'price_update' => ['checked_at' => now()->toIso8601String(), 'source_product_id' => $source,
                             'source_sku_id' => $offer['sku_id'], 'old_price' => null, 'new_price' => $quote['selling_price'],
                             'currency' => 'EUR', 'pricing' => $quote]]]);
@@ -366,6 +380,14 @@ class CatalogVariantMatchController extends Controller
             'supplier_label' => $v->meta['supplier_variant_label'] ?? null, 'supplier_cost' => $v->meta['variant_cost'] ?? null,
         ]);
         return response()->json(['message' => "Varianti ricreate: {$result['created']}. Escluse: {$result['excluded']}. Prezzi ricalcolati dalla regola attiva.", 'app' => $app, ...$result]);
+    }
+
+    private function supplierVariantName(string $label): ?string
+    {
+        $name = preg_replace('/\bChina\s+Mainland\b/iu', '', $label);
+        $parts = array_filter(array_map('trim', preg_split('/\s*·\s*/u', $name)), fn ($part) => $part !== '');
+        $name = implode(' · ', $parts);
+        return $name !== '' ? mb_substr($name, 0, 255) : null;
     }
 
     public function destroy(ConfiguratorProduct $product, ConfiguratorVariant $variant)

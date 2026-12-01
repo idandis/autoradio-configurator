@@ -43,6 +43,11 @@ class InvoiceDocument
         ])->map(fn ($label, $key) => isset($data[$key]) ? $paragraph($label.': '.$data[$key]) : '')->implode('');
         $vehicle = $details['vehicle'] ?? '';
         $image = $details['vehicle_image'] ?? null;
+        $standardNote = 'El importe incluye el producto y los servicios de gestión, coordinación y asistencia prestados por AutoRadioCanario.';
+        $taxNote = trim((string) ($details['tax_note'] ?? ''));
+        $invoiceNotes = str_starts_with($taxNote, rtrim($standardNote, '.'))
+            ? '<p>'.nl2br(e($taxNote)).'</p>'
+            : $paragraph($standardNote).($taxNote !== '' ? '<p>'.nl2br(e($taxNote)).'</p>' : '');
         $values = [
             'locale' => 'es',
             'document_title' => 'Factura',
@@ -83,9 +88,7 @@ class InvoiceDocument
             'unit_price_label' => 'Precio unit.',
             'amount_label' => 'Importe',
             'rows' => $rows,
-            'invoice_notes' => '<section class="notes">'
-                .$paragraph('El importe incluye el producto y los servicios de gestión, coordinación y asistencia prestados por AutoRadioCanario.')
-                .$paragraph($details['tax_note'] ?? null).'</section>',
+            'invoice_notes' => '<section class="notes">'.$invoiceNotes.'</section>',
             'invoice_totals' => '<section class="totals">'.$totalRow('Base imponible', $base)
                 .$totalRow($details['tax'].' ('.$details['rate'].' %)', $invoice->total_cents - $base)
                 .$totalRow('Total factura', $invoice->total_cents).'</section>',
@@ -98,7 +101,8 @@ class InvoiceDocument
             $template = preg_replace('~<div class="screen-actions">.*?</div>~s', '', $template, 1);
             $values['quote_title'] = 'BORRADOR DE FACTURA';
         } elseif ($standalone) {
-            $template = preg_replace('~<div class="screen-actions">.*?</div>~s', '<div class="screen-actions archive-actions"><button type="button" onclick="window.print()">{{print_button}}</button></div>', $template, 1);
+            $editUrl = e(route('customers.invoices.edit', $invoice));
+            $template = preg_replace('~<div class="screen-actions">.*?</div>~s', '<div class="screen-actions archive-actions"><button type="button" onclick="window.location.href=\''.$editUrl.'\'">Modifica PDF</button><button type="button" onclick="window.print()">{{print_button}}</button></div>', $template, 1);
         }
 
         return preg_replace_callback('/\{\{([a-z_]+)\}\}/', fn ($match) => $values[$match[1]] ?? '', $template);

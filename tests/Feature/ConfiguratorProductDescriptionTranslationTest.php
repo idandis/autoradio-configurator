@@ -13,11 +13,87 @@ class ConfiguratorProductDescriptionTranslationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_dashboard_clears_empty_html_without_replacing_full_catalog_entry(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.openai.api_key' => null]);
+        $handle = 'autoradio-7-1din-carplay-android-auto-para-alfa-romeo-159-2005-2011-brera-2005-2010-y-spider-2006-2010';
+        $files = collect(['it', 'en'])->mapWithKeys(fn ($locale) => [
+            $locale => file_get_contents(resource_path("data/screen-descriptions-{$locale}.json")),
+        ]);
+        $product = ConfiguratorProduct::create([
+            'handle' => $handle, 'category' => 'screen', 'title' => 'Radio',
+            'title_it' => 'Radio', 'title_en' => 'Radio', 'body_html' => '<p> </p>',
+        ]);
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->post(route('dashboard.database.migrate'))->assertRedirect()->assertSessionHasNoErrors();
+        $product->refresh();
+        $this->assertSame('<p> </p>', $product->body_html);
+        foreach ($files as $locale => $contents) {
+            $this->assertSame('<p> </p>', $product->{'body_html_'.$locale});
+            $this->assertSame($contents, file_get_contents(resource_path("data/screen-descriptions-{$locale}.json")));
+            $this->assertNotSame('<p> </p>', json_decode($contents, true)[$handle]['source']);
+        }
+        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('postImportTasks.descriptionTranslationCount', 0));
+    }
+
     public function test_dashboard_imports_november_fifth_catalogs_without_external_requests(): void
     {
         Http::preventStrayRequests();
         config(['services.openai.api_key' => null]);
         $handles = [
+            '12-3-inch-screen-android-car-radio-for-ford-fiesta-2017-2021-stereo-multimedia-player-carplay-gps-navigation-wifi-head-unit',
+            '7-inch-7862-ai-2din-android-13-car-radio-para-fiat-500-2007-2014-con-gps-carplay-y-4g',
+            '9-7-para-opel-insignia-buick-lacrosse-regal-2014-2015-2016-2017-2018-radio-de-coche-bt-carplay-navegacion-multimedia-pantalla-qled',
+            'android-14-wireless-carplay-10-hyundai-i20-2021-2022',
+            'android-15-para-opel-insignia-para-buick-regal-2013-2014-2015-2016-2017-radio-de-coche-reproductor-de-video-multimedia-carplay-bluetooth-8-core',
+            'autoradio-10-1-2din-para-fiat-500l-egea-doblo-2012-2017',
+            'autoradio-7-1din-carplay-android-auto-para-alfa-romeo-159-2005-2011-brera-2005-2010-y-spider-2006-2010',
+            'autoradio-7-2din-para-fiat-500l-2013-2019-con-carplay-y-android-auto',
+            'autoradio-9-1din-android-14-para-lancia-delta-2009-2019',
+            'autoradio-9-2-din-android-para-nissan-murano-z50-2002-2008',
+            'autoradio-9-2din-android-13-para-lancia-ypsilon-2006-2011',
+            'autoradio-9-2din-android-13-para-opel-corsa-d-2007-2012-carplay-gps-4g-wifi-8gb-128gb',
+            'autoradio-9-2din-carplay-para-dacia-lodgy-dokker-2012-2020',
+            'autoradio-9-7-android-13-para-ford-mustang-2010-2014-carplay-gps-4g-8core-1',
+            'autoradio-9-android-13-para-renault-logan-2-y-sandero-2012-2019-multimedia-gps-stereo-4g-carplay-2-din',
+            'autoradio-9-android-14-carplay-toyota-matrix-2003-2008-pontiac-vibe-2003-2004',
+            'autoradio-9-android-14-para-renault-kangoo-2008-2018-carplay-gps-4g-bt',
+            'autoradio-android-10-1din-para-vw-golf-7-2011-2021',
+            'autoradio-android-10-25-2din-para-bmw-x5-x6-2007-2010',
+            'autoradio-android-13-7-2-din-para-lancia-ypsilon-2012-2020',
+            'autoradio-android-13-8-2-din-para-dacia-renault-2012-2017',
+            'autoradio-android-13-9-2-din-para-ford-kuga-2013-2017',
+            'autoradio-android-13-con-carplay-inalambrico-y-gps-para-peugeot-206-206cc-206sw-2000-2008-pantalla-multimedia-7-dsp',
+            'autoradio-android-14-con-pantalla-qled-10-1-para-mazda-cx-5-2012-2015-con-gps-carplay-y-dsp',
+            'autoradio-android-15-5g-con-carplay-inalambrico-para-smart-453-fortwo-2014-2020-pantalla-qled-9-multimedia-premium',
+            'autoradio-android-15-con-pantalla-qled-9-gps-y-wifi-para-volvo-c30-s40-v50-c70-2006-2012-multimedia-premium-plug-play',
+            'autoradio-android-15-qled-con-carplay-android-auto-para-volkswagen-t6-2015-2021-gps-dsp-4g-wifi-pantalla-9',
+            'autoradio-android-4g-con-carplay-inalambrico-y-pantalla-9-hd-para-seat-leon-2005-2012-sistema-inteligente-2din-con-gps-y-dsp',
+            'autoradio-android-8-2din-carplay-para-skoda-octavia-2004-2013',
+            'autoradio-android-9-2-din-carplay-para-seat-ibiza-arona-2017-2021',
+            'autoradio-android-9-2-din-para-peugeot-508-2011-2018',
+            'autoradio-android-9-2din-para-fiat-ducato-2016-2022',
+            'autoradio-android-9-2din-para-peugeot-boxer',
+            'autoradio-android-9-con-carplay-y-android-auto-para-hyundai-grand-i10-i10-2013-2018-gps-multimedia-inteligente',
+            'autoradio-android-9-double-din-para-mazda-3-2010-2013',
+            'autoradio-android-carplay-para-nissan-primastar-2006-2014-pantalla-hd-10-1-gps-wifi-y-4g-integrado',
+            'autoradio-android-para-alfa-romeo-giulietta-2015-2018',
+            'hizpo-10-1-2din-carplay-android-13-para-jeep-grand-cherokee-2014-2022',
+            'pantalla-android-9-hd-multimedia-con-carplay-y-android-auto-inalambricos-gps-4g-y-dsp-para-toyota-prius-xw50-2015-2020',
+            'pantalla-android-multimedia-9-para-toyota-c-hr-2016-2020-con-gps-carplay-inalambrico-android-auto-y-dsp-integrado',
+            'podofo-4g-carplay-android-radio-for-opel-mokka-x-2016-2019-car-intelligent-system-2din-gps-stereo-head-unit-multimedia-player',
+            'podofo-9-carplay-android-radio-para-suzuki-splash-2008-2012',
+            'radio-9-2-din-para-porsche-cayenne-2002-2010-carplay-gps-4g-y-android-auto',
+            'radio-android-10-1-2din-para-volkswagen-vw-golf-7-2013-2017-con-gps-y-carplay',
+            'radio-android-11-10-25-para-jaguar-xe-f-pace-2016-2018',
+            'radio-android-12-1-para-jaguar-xf-2008-2015',
+            'radio-android-12-tesla-para-jaguar-xk-xkr-2007-2011',
+            'radio-android-9-carplay-gps-fiat-panda-2003-2012',
+            'reproductor-de-radio-android-dvd-jaguar-xj-s-type-2001-2009-con-carplay-y-gps',
+            'vigohi-10-2-din-carplay-para-audi-a1-2010-2014',
+            'vigohi-carplay-9-2din-para-ford-transit-2020-2024',
             'autoradio-android-con-carplay-y-gps-para-opel-zafira-tourer-vauxhall-zafira-2011-2016-multimedia-2-din',
             'autoradio-android-estilo-tesla-con-pantalla-vertical-9-7-para-opel-zafira-c-vauxhall-gps-multimedia-2-din',
             'pantalla-android-10-1-para-nissan-navara-np300-2014-2023-con-carplay-4g-y-soporte-camara-360-original',

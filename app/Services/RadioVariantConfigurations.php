@@ -7,6 +7,7 @@ class RadioVariantConfigurations
     public const PROFILE = 'ossuret-hizpo-qs-t-6115';
     public const JUNSUN_PROFILE = 'junsun-v-series';
     public const SINOSMART_PROFILE = 'sinosmart-sh-series';
+    public const SRNUBI_PROFILE = 'srnubi-g20-t-series';
     private const MODELS = [
         'QS1' => [8, 3, 32], 'QS2' => [8, 4, 32], 'QS4' => [8, 4, 32],
         'QS6' => [8, 6, 64], 'QS8' => [8, 8, 128],
@@ -17,12 +18,24 @@ class RadioVariantConfigurations
         'SH422' => [4, 2, 32], 'SH842' => [8, 4, 32], 'SH844' => [8, 4, 64],
         'SH888' => [8, 8, 128], 'SH886' => [8, 8, 256],
     ];
+    private const SRNUBI_MODELS = [
+        'G20-C' => [8, 4, 64], 'G20-D' => [8, 6, 128],
+        'G20-E' => [8, 8, 128], 'G20-F' => [8, 8, 256],
+        'T10' => [8, 4, 32], 'TS18' => [8, 2, 32],
+        'T3L PLUS' => [4, 2, 32], 'T6C' => [4, 2, 64],
+        'T3L' => [4, 1, 32], 'K3' => [4, 1, 16],
+    ];
 
     public function code(string $label): ?string
     {
-        preg_match_all('/(?<![A-Z0-9])(?:SH[\s_-]?(?:422|842|844|888|886)|Q?S[12468]|T[01]|T[23]CP|P1L?|P[23]CP)(?![A-Z0-9])/i', $label, $m);
-        $codes = array_values(array_unique(array_map(fn ($code) => preg_match('/^SH/i', $code) ? strtoupper($code) : preg_replace('/^S/', 'QS', strtoupper($code)), $m[0])));
-        $codes = array_map(fn ($code) => preg_replace('/^SH[\s_-]*/', 'SH', $code), $codes);
+        preg_match_all('/(?<![A-Z0-9])(?:SH[\s_-]?(?:422|842|844|888|886)|G20[\s_-]?[CDEF]|T3L(?:[\s_-]+PLUS)?|TS18|T10|T6C|K3|Q?S[12468]|T[01]|T[23]CP|P1L?|P[23]CP)(?![A-Z0-9])/i', $label, $m);
+        $codes = array_values(array_unique(array_map(function ($code) {
+            $code = strtoupper($code);
+            if (preg_match('/^S[12468]$/', $code)) return 'Q'.$code;
+            if (str_starts_with($code, 'SH')) return preg_replace('/^SH[\s_-]*/', 'SH', $code);
+            if (str_starts_with($code, 'G20')) return preg_replace('/^G20[\s_-]*/', 'G20-', $code);
+            return preg_replace('/^T3L[\s_-]+PLUS$/', 'T3L PLUS', $code);
+        }, $m[0])));
         return count($codes) === 1 ? $codes[0] : null;
     }
 
@@ -37,6 +50,7 @@ class RadioVariantConfigurations
         if (preg_match('/\bJUNSUN\b/i', $context)) return self::JUNSUN_PROFILE;
         $variants = json_encode($product['ae_item_sku_info_dtos'] ?? []);
         if (preg_match('/\bSINOSMART\b/i', $context) || preg_match('/\bSH[\s_-]?(?:422|842|844|888|886)\b/i', $variants)) return self::SINOSMART_PROFILE;
+        if (preg_match('/\bSRNUBI\b/i', $context)) return self::SRNUBI_PROFILE;
         if ($this->knownBrand($context)) return self::PROFILE;
         preg_match_all('/\bQ?S[12468]\b/i', $variants, $qs);
         return count(array_unique(array_map(fn ($code) => preg_replace('/^S/', 'QS', strtoupper($code)), $qs[0]))) >= 2 && preg_match('/\b[TP][23]CP\b/i', $variants)
@@ -45,9 +59,13 @@ class RadioVariantConfigurations
 
     public function resolve(string $label, ?string $profile, ?array $memory, ?int $cores): array
     {
-        $code = in_array($profile, [self::PROFILE, self::SINOSMART_PROFILE], true) ? $this->code($label) : null;
+        $code = in_array($profile, [self::PROFILE, self::SINOSMART_PROFILE, self::SRNUBI_PROFILE], true) ? $this->code($label) : null;
         if (!$code) return ['memory' => $memory, 'cores' => $cores, 'code' => null, 'conflict' => false];
-        $model = $profile === self::SINOSMART_PROFILE ? (self::SINOSMART_MODELS[$code] ?? null) : (self::MODELS[$code] ?? null);
+        $model = match ($profile) {
+            self::SINOSMART_PROFILE => self::SINOSMART_MODELS[$code] ?? null,
+            self::SRNUBI_PROFILE => self::SRNUBI_MODELS[$code] ?? null,
+            default => self::MODELS[$code] ?? null,
+        };
         if (!$model) return ['memory' => $memory, 'cores' => $cores, 'code' => null, 'conflict' => false];
         [$cpu, $ram, $rom] = $model;
         return ['memory' => $memory ?? [$ram, $rom], 'cores' => $cores ?? $cpu, 'code' => $code,
