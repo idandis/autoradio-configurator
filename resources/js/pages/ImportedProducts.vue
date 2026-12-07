@@ -5,9 +5,11 @@ import { computed, reactive, ref } from 'vue';
 import DescriptionEditor from '@/components/DescriptionEditor.vue';
 import StockProductsManager from '@/components/StockProductsManager.vue';
 import CatalogPriceUpdate from '@/components/CatalogPriceUpdate.vue';
+import { modelName } from '@/lib/vehicle-transform';
 import CopyProductTitle from '@/components/CopyProductTitle.vue';
 
 const props = defineProps<{
+    productCategories: Record<string, string>;
     canRecoverDsers?: boolean;
     priceUpdate?: InstanceType<typeof CatalogPriceUpdate>['$props']['run'];
     importDates?: string[];
@@ -29,6 +31,8 @@ const props = defineProps<{
             body_html_en: string;
             category: string;
             subtype: string | null;
+        product_brand?: string | null;
+        product_model?: string | null;
             brand: string | null;
             model: string | null;
             year_from: number | null;
@@ -85,6 +89,7 @@ const vehicleProduct = ref<(typeof props.products.data)[number] | null>(null);
 const vehicleOpen = ref(false);
 const vehicleForm = useForm({ brand: '', model: '', year_from: null as number | null, year_to: null as number | null });
 const vehicleRows = ref<{ brand: string; model: string }[]>([]);
+let syncedVehicleRows = '';
 const openVehicle = (product: (typeof props.products.data)[number]) => {
     vehicleProduct.value = product;
     vehicleForm.clearErrors();
@@ -99,18 +104,22 @@ const openVehicle = (product: (typeof props.products.data)[number]) => {
         return brands.map(brand => ({ brand, model: value }));
     });
     if (!vehicleRows.value.length) vehicleRows.value = [{ brand: '', model: '' }];
+    syncedVehicleRows = JSON.stringify(vehicleRows.value);
     vehicleOpen.value = true;
 };
 const transformVehicle = () => {
-    const rows = vehicleRows.value.map(row => ({ brand: row.brand.trim().toUpperCase(), model: row.model.trim().toUpperCase() }));
-    if (rows.some(row => !row.brand || !row.model)) { vehicleForm.setError('model', 'Compila marca e modello in ogni riga.'); return; }
+    const rows = vehicleRows.value.map(row => ({ brand: row.brand.trim().toUpperCase(), model: modelName(row.model) }));
+    if (rows.some(row => !row.brand || !row.model)) { vehicleForm.setError('model', 'Compila marca e modello in ogni riga.'); return false; }
     const brands = [...new Set(rows.map(row => row.brand))];
     vehicleForm.brand = brands.join(' | ');
-    vehicleForm.model = [...new Set(rows.map(row => `${brands.indexOf(row.brand) + 1}:${row.model}`))].join(' | ');
+    vehicleForm.model = [...new Set(rows.map(row => `${brands.length > 1 ? `${brands.indexOf(row.brand) + 1}:` : ''}${row.model}`))].join(' | ');
+    syncedVehicleRows = JSON.stringify(vehicleRows.value);
     vehicleForm.clearErrors('brand', 'model');
+    return true;
 };
 const saveVehicle = () => {
     if (!vehicleProduct.value || vehicleForm.processing) return;
+    if (JSON.stringify(vehicleRows.value) !== syncedVehicleRows && !transformVehicle()) return;
     vehicleForm.patch(`/imported-products/${vehicleProduct.value.id}/vehicle`, { preserveScroll: true, onSuccess: () => { vehicleOpen.value = false; } });
 };
 const titleProduct = ref<(typeof props.products.data)[number] | null>(null);
@@ -234,14 +243,7 @@ const resetFilters = () => {
     applyFilters();
 };
 
-const formatCategory = (value: string) => {
-    if (value === 'screen') return 'Schermo';
-    if (value === 'camera') return 'Camera';
-    if (value === 'speaker') return 'Altoparlante';
-    if (value === 'accessory') return 'Accesorios';
-
-    return value;
-};
+const formatCategory = (value: string) => props.productCategories[value] ?? value;
 
 const formatVehicle = (product: (typeof props.products.data)[number]) => {
     const bits = [product.brand, product.model].filter(Boolean);
@@ -297,7 +299,7 @@ const formatVehicle = (product: (typeof props.products.data)[number]) => {
             <div>
                 <h1 class="text-xl font-semibold">Prodotti importati</h1>
                 <p class="mt-1 text-sm text-muted-foreground">
-                    Replica del dataset normalizzato del configuratore presente nel DB.
+                    {{ filters.category ? formatCategory(filters.category) : 'Tutte le categorie' }}
                 </p>
             </div>
 
@@ -308,10 +310,7 @@ const formatVehicle = (product: (typeof props.products.data)[number]) => {
                     @change="applyFilters"
                 >
                     <option value="">Tutte le categorie</option>
-                    <option value="screen">Schermi</option>
-                    <option value="camera">Camere</option>
-                    <option value="speaker">Altoparlanti</option>
-                    <option value="accessory">Accesorios</option>
+                    <option v-for="(label, category) in productCategories" :key="category" :value="category">{{ label }}</option>
                 </select>
 
                 <input
@@ -400,6 +399,7 @@ const formatVehicle = (product: (typeof props.products.data)[number]) => {
                                 <p v-if="product.subtype" class="text-xs text-muted-foreground">
                                     {{ product.subtype }}
                                 </p>
+                                <p v-if="product.product_brand" class="text-xs text-muted-foreground">{{ product.product_brand }} {{ product.product_model }}</p>
                             </div>
                         </td>
                         <td class="px-6 py-4 align-top text-muted-foreground">
@@ -491,9 +491,9 @@ const formatVehicle = (product: (typeof props.products.data)[number]) => {
                     </div>
                     <div class="flex gap-2"><button type="button" :disabled="vehicleForm.processing" class="rounded border px-3 py-2 text-sm" @click="vehicleRows.push({ brand: '', model: '' })">Aggiungi marca / modello</button><button type="button" :disabled="vehicleForm.processing" class="rounded border px-3 py-2 text-sm" @click="transformVehicle">Trasforma</button></div>
                 </div>
-                <label class="block text-sm">Marche<input v-model="vehicleForm.brand" required class="mt-1 w-full rounded border bg-background px-3 py-2" /></label>
-                <label class="block text-sm">Modelli<input v-model="vehicleForm.model" required class="mt-1 w-full rounded border bg-background px-3 py-2" /></label>
-                <p class="text-xs text-muted-foreground">Premi Trasforma per trasferire le righe nei campi: KIA | HYUNDAI e 1:STONIC | 2:KONA. Puoi anche modificare direttamente questi campi.</p>
+                <label class="block text-sm">Marche<input v-model="vehicleForm.brand" class="mt-1 w-full rounded border bg-background px-3 py-2" /></label>
+                <label class="block text-sm">Modelli<input v-model="vehicleForm.model" class="mt-1 w-full rounded border bg-background px-3 py-2" /></label>
+                <p class="text-xs text-muted-foreground">Salva applica le modifiche alle righe. Puoi anche modificare direttamente Marche e Modelli.</p>
                 <div class="grid grid-cols-2 gap-3"><label class="text-sm">Dal<input v-model.number="vehicleForm.year_from" required type="number" min="1" class="mt-1 w-full rounded border bg-background px-3 py-2" /></label><label class="text-sm">Al<input v-model.number="vehicleForm.year_to" required type="number" :min="vehicleForm.year_from || 1" class="mt-1 w-full rounded border bg-background px-3 py-2" /></label></div>
                 <p v-for="(error, key) in vehicleForm.errors" :key="key" role="alert" class="text-sm text-red-400">{{ error }}</p>
                 <div class="flex justify-end gap-2"><button type="button" :disabled="vehicleForm.processing" class="rounded border px-4 py-2" @click="vehicleOpen = false">Annulla</button><button type="submit" :disabled="vehicleForm.processing" class="rounded bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{{ vehicleForm.processing ? 'Salvataggio…' : 'Salva veicolo' }}</button></div>

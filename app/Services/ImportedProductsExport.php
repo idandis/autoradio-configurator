@@ -16,13 +16,13 @@ class ImportedProductsExport
 
     public function dates(): array
     {
-        return ConfiguratorProduct::whereIn('category', ['screen', 'camera', 'speaker', 'accessory'])->get(['id', 'meta', 'created_at'])
+        return ConfiguratorProduct::whereIn('category', array_keys(ConfiguratorProduct::CATALOG_TYPES))->get(['id', 'meta', 'created_at'])
             ->map(fn ($p) => $this->date($p))->unique()->sortDesc()->values()->all();
     }
 
     public function idsOnDate(string $date): array
     {
-        return ConfiguratorProduct::whereIn('category', ['screen', 'camera', 'speaker', 'accessory'])->get(['id', 'meta', 'created_at'])
+        return ConfiguratorProduct::whereIn('category', array_keys(ConfiguratorProduct::CATALOG_TYPES))->get(['id', 'meta', 'created_at'])
             ->filter(fn ($p) => $this->date($p) === $date)->pluck('id')->all();
     }
 
@@ -112,15 +112,20 @@ class ImportedProductsExport
             $reference = $references ? (json_encode(array_values(array_unique($references)), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '') : '';
             $base = array_replace(array_fill_keys($template->columns(), ''), [
                 'Title' => $p->title, 'Handle' => $p->handle, 'ID' => $p->meta['shopify_product_id'] ?? '',
-                'Type' => ($p->meta['type'] ?? null) ?: match ($p->category) { 'screen' => 'Radio AM/FM', 'camera' => 'Cámara', 'speaker' => 'Altavoces', default => 'Accesorios' },
+                'Type' => $p->category === 'amplifier' ? ConfiguratorProduct::CATALOG_TYPES['amplifier']
+                    : (($p->meta['type'] ?? null) ?: (ConfiguratorProduct::CATALOG_TYPES[$p->category] ?? 'Accesorios')),
                 'Body HTML' => $html, 'Status' => 'Active', AutogenesiTemplateExport::BRAND => app(AutogenesiVehicleTransform::class)->fromFields($p->brand ?? '', $p->model ?? '')['brand'],
                 AutogenesiTemplateExport::MODEL => app(AutogenesiVehicleTransform::class)->fromFields($p->brand ?? '', $p->model ?? '')['model'],
                 AutogenesiTemplateExport::YEAR => $p->year_from && $p->year_to ? $p->year_from.'-'.$p->year_to : '',
                 AutogenesiTemplateExport::DIN => $p->meta['din'] ?? '', AutogenesiTemplateExport::DASHBOARD => $reference,
                 'Metafield: custom.altavoces [single_line_text_field]' => implode(' | ', (array) ($p->meta['speaker_sizes'] ?? [])),
                 'Metafield: shopify.vehicle-coaxial-speaker-nominal-size [list.metaobject_reference]' => $p->meta['speaker_nominal_size'] ?? '',
-                'Vendor' => 'ARC', 'Command' => 'MERGE',
-                'Category' => $p->category === 'screen' && ($p->meta['type'] ?? null) !== 'DASHCAM' ? AutogenesiTemplateExport::RADIO_CATEGORY : '',
+                'Vendor' => $p->meta['product_brand'] ?? 'ARC', 'Command' => 'MERGE',
+                'Category' => match ($p->category) {
+                    'screen' => ($p->meta['type'] ?? null) !== 'DASHCAM' ? AutogenesiTemplateExport::RADIO_CATEGORY : '',
+                    'amplifier' => AutogenesiTemplateExport::AMPLIFIER_CATEGORY,
+                    default => '',
+                },
                 ...AutogenesiTemplateExport::CHANNELS,
             ]);
             $variants = $p->variants->sortBy(fn ($v) => app(CatalogPriceUpdater::class)->variantOrder($v))->values();

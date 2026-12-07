@@ -214,11 +214,13 @@ class AutogenesiDetection
         ];
         foreach ($sets as [$location, $products]) foreach ($products as $p) {
             $meta = $location === 'catalog' ? $p->meta : $p->metadata;
+            $category = $location === 'catalog' ? $p->category : ($meta['category'] ?? 'screen');
+            if (!in_array($category, ['screen', 'camera'], true)) continue;
             $ranges = $meta['vehicle_compatibilities'] ?? [];
             if (!$ranges) $ranges = array_map(fn ($e) => $e + ['year_from' => $p->year_from, 'year_to' => $p->year_to], $resolver->vehicleEntries($p->brand, $p->model));
             foreach ($ranges as $range) {
                 if (($research['mode'] ?? '') !== 'brand' && (empty($range['year_from']) || empty($range['year_to']))) continue;
-                $kind = $location === 'catalog' && ($p->category === 'camera' || strtoupper($meta['type'] ?? '') === 'DASHCAM') ? 'camera' : 'radio';
+                $kind = ($category === 'camera' || strtoupper($meta['type'] ?? '') === 'DASHCAM') ? 'camera' : 'radio';
                 $entries[] = $range + ['location' => $location, 'product_id' => $p->id, 'kind' => $kind];
             }
         }

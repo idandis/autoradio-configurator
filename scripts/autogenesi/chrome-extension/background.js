@@ -24,6 +24,7 @@ const acquire = async () => {
   const ali = /^https:\/\/(?:es|www)\.aliexpress\.com\/item\/\d+\.html(?:[?#]|$)/.test(tab.url);
   if (!ali && !await chrome.permissions.contains({ origins: ['https://*/*'] })) throw new Error('Premi prima «Abilita altri siti» nel popup.');
   const [{ result: manifest }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [ali ? 'capture.js' : 'generic.js'] });
+  if (!ali && manifest?.error) throw new Error(manifest.error);
   if (!manifest?.source_id) throw new Error('Nessun prodotto acquisito.');
   let total = 0;
   const deadline = Date.now() + 180000;

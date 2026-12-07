@@ -1144,6 +1144,43 @@ class AutogenesiTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_chrome_amplifier_keeps_category_and_product_identity_without_vehicle(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $file = UploadedFile::fake()->createWithContent('autogenesi.json', json_encode($this->chromePackage()));
+        $response = $this->post('/autogenesi/import-chrome', [
+            'package' => $file, 'category' => 'amplifier',
+            'product_brand' => 'Vibe', 'product_model' => 'POWERBOX80.4-V5',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $draft = AutogenesiProduct::firstOrFail();
+        $response->assertRedirect('/autogenesi?draft='.$draft->id)->assertSessionHas('chrome_import_completed', $draft->id);
+        $this->assertSame('Vibe POWERBOX80.4-V5', $draft->title);
+        $this->assertNull($draft->year_from);
+        $this->assertSame([], $draft->metadata['vehicle_compatibilities']);
+        $this->assertNull($draft->variants[0]['selling_price']);
+        $this->get('/autogenesi/'.$draft->id.'/export')->assertRedirect()->assertSessionHasErrors('export');
+
+        $this->patch('/autogenesi/'.$draft->id, [
+            'title' => $draft->title, 'body_html' => $draft->body_html,
+            'variants' => array_map(fn ($variant) => ['sku' => $variant['sku'], 'selling_price' => '199.90'], $draft->variants),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $row = app(\App\Services\AutogenesiTemplateExport::class)->rows($draft->fresh())[0];
+        $this->assertSame('AMPLIFICADORES', $row['Type']);
+        $this->assertSame('Vibe', $row['Vendor']);
+        $this->assertSame('', $row[\App\Services\AutogenesiTemplateExport::YEAR]);
+        $this->assertSame(\App\Services\AutogenesiTemplateExport::AMPLIFIER_CATEGORY, $row['Category']);
+        $this->assertSame('199.90', $row['Variant Price']);
+
+        $this->post('/autogenesi/'.$draft->id.'/import-configurator')->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('configurator_products', [
+            'title' => 'Vibe POWERBOX80.4-V5', 'category' => 'amplifier', 'year_from' => null, 'year_to' => null,
+        ]);
+        $this->get('/imported-products?category=amplifier')->assertOk()
+            ->assertInertia(fn ($page) => $page->where('products.data.0.product_model', 'POWERBOX80.4-V5'));
+    }
+
     public function test_chrome_package_rejects_paths_outside_capture_and_cleans_up_partial_files(): void
     {
         $data = $this->chromePackage();

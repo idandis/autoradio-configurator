@@ -29,7 +29,7 @@ class AutogenesiStandardAccessoriesImage
             for ($attempt = 0; $attempt < 3; $attempt++) {
                 $response = Http::withToken((string) config('services.openai.api_key'))->acceptJson()->timeout(210)
                     ->post('https://api.openai.com/v1/images/generations', [
-                        'model' => config('services.openai.image_model', 'gpt-image-1-mini'),
+                        'model' => config('services.openai.image_model', 'gpt-image-2.6-sunburst'),
                         'prompt' => $prompt, 'size' => '1024x1024', 'quality' => 'medium', 'output_format' => 'png', 'n' => 1,
                     ])->throw()->json();
                 app(ProductSheetProcessing::class)->check();

@@ -357,15 +357,15 @@ class ImportedProductsTest extends TestCase
     {
         $p = ConfiguratorProduct::create(['handle' => 'vehicle-edit', 'category' => 'screen', 'title' => 'Radio', 'brand' => 'KIA', 'model' => 'STONIC', 'year_from' => 2020, 'year_to' => 2020]);
         $this->actingAs(User::factory()->create(['is_admin' => true]))
-            ->patch(route('imported-products.vehicle', $p), ['brand' => ' kia | hyundai ', 'model' => '1:stonic | 2:kona | 1:rio', 'year_from' => 2017, 'year_to' => 2026])
+            ->patch(route('imported-products.vehicle', $p), ['brand' => ' kia | hyundai ', 'model' => '1:stonic | 2:kona | 1:rio | 1:STONIC', 'year_from' => 2017, 'year_to' => 2026])
             ->assertRedirect()->assertSessionHasNoErrors();
         $fresh = $p->fresh();
         $this->assertSame('KIA | HYUNDAI', $fresh->brand);
-        $this->assertSame('1:STONIC | 2:KONA | 1:RIO', $fresh->model);
+        $this->assertSame('1:Stonic | 2:Kona | 1:Rio', $fresh->model);
         $this->assertSame(2026, (int) $fresh->year_to);
         $this->assertSame('Radio', $fresh->title);
         $this->assertSame([
-            ['brand' => 'KIA', 'model' => 'STONIC'], ['brand' => 'HYUNDAI', 'model' => 'KONA'], ['brand' => 'KIA', 'model' => 'RIO'],
+            ['brand' => 'KIA', 'model' => 'Stonic'], ['brand' => 'HYUNDAI', 'model' => 'Kona'], ['brand' => 'KIA', 'model' => 'Rio'],
         ], app(\App\Services\VehicleImageResolver::class)->vehicleEntries($fresh->brand, $fresh->model));
     }
 

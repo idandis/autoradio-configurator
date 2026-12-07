@@ -52,7 +52,7 @@ class GenerateVehicleImage implements ShouldBeUnique, ShouldQueue
                     || ($exception instanceof RequestException && $exception->response->serverError()),
             )
             ->post('https://api.openai.com/v1/images/generations', [
-                'model' => config('services.openai.image_model', 'gpt-image-1-mini'),
+                'model' => config('services.openai.image_model', 'gpt-image-2.6-sunburst'),
                 'prompt' => sprintf(
                     'Studio product image of a %s %s, model years %d–%d. Accurate recognizable production vehicle, front three-quarter view, complete car visible, centered, realistic photography, soft natural shadow, plain solid #121212 dark background, no text, no badge close-up, no frame, no people.',
                     $this->vehicle['brand'],

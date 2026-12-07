@@ -30,16 +30,16 @@ test('generic capture reads exact EUR variants, descriptions and CDN images, rej
     assert.equal((await page.evaluate(script)).variants.length, 20);
     product.hasVariant.push({ ...original[0], name: 'Variant 21' });
     await page.setContent(`<script type="application/ld+json">${JSON.stringify(product)}</script>`);
-    await assert.rejects(page.evaluate(script), /20 varianti/);
+    assert.match((await page.evaluate(script)).error, /20 varianti/);
     product.hasVariant = original;
     product.hasVariant[0].offers.priceCurrency = 'USD';
     await page.setContent(`<script type="application/ld+json">${JSON.stringify(product)}</script>`);
-    await assert.rejects(page.evaluate(script), /EUR/);
+    assert.match((await page.evaluate(script)).error, /EUR/);
     product.hasVariant = undefined;
     product.offers = { '@type': 'AggregateOffer', lowPrice: '99', highPrice: '299', priceCurrency: 'EUR' };
     await page.setContent(`<script type="application/ld+json">${JSON.stringify(product)}</script>`);
-    await assert.rejects(page.evaluate(script), /aggregati/);
+    assert.match((await page.evaluate(script)).error, /aggregati/);
     await page.setContent('<h1>Pagina senza prodotto</h1>');
-    await assert.rejects(page.evaluate(script), /non riconosciuta/);
+    assert.match((await page.evaluate(script)).error, /non riconosciuta/);
   } finally { await browser.close(); }
 });

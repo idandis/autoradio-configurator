@@ -74,7 +74,7 @@ class AutogenesiImageEditor
                     ->attach('mask', $reference['mask'], 'selection.png', ['Content-Type' => 'image/png']);
                 else $request->attach('image', $stream, $mode === 'white' ? 'accessories.png' : basename($path), ['Content-Type' => $mode === 'white' ? 'image/png' : $info['mime']]);
                 $data = $request->post('https://api.openai.com/v1/images/edits', [
-                    'model' => config('services.openai.image_model', 'gpt-image-1-mini'), 'prompt' => $prompt,
+                    'model' => config('services.openai.image_model', 'gpt-image-2.6-sunburst'), 'prompt' => $prompt,
                     'size' => '1024x1024', 'quality' => 'high', 'output_format' => 'png', 'n' => 1,
                 ])->throw()->json();
             } finally {

@@ -34,9 +34,9 @@ use Inertia\Inertia;
 
 class AutogenesiController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        return Inertia::render('Autogenesi', ['reimportImagesResult' => session('reimport_images_result'), 'local' => app()->environment('local'), 'workerError' => session('errors')?->first('worker'), 'detection' => session('autogenesi_detection'), 'detectionMaxYear' => now()->year - 1, 'search' => session('autogenesi_search'), 'directImport' => session('autogenesi_direct_import'),
+        return Inertia::render('Autogenesi', ['reimportImagesResult' => session('reimport_images_result'), 'local' => app()->environment('local'), 'openDraftId' => $request->integer('draft'), 'chromeImportCompleted' => session('chrome_import_completed'), 'productCategories' => \App\Models\ConfiguratorProduct::CATALOG_TYPES, 'workerError' => session('errors')?->first('worker'), 'detection' => session('autogenesi_detection'), 'detectionMaxYear' => now()->year - 1, 'search' => session('autogenesi_search'), 'directImport' => session('autogenesi_direct_import'),
             'shopifyIdSync' => fn () => Cache::get('shopify-id-sync:'.auth()->id()),
             'apiConnection' => app()->environment('local') ? app(\App\Services\AutogenesiAliExpressAuth::class)->status(auth()->id()) : null,
             'batches' => fn () => AutogenesiBatch::with('items')->latest()->limit(10)->get(),
@@ -44,7 +44,7 @@ class AutogenesiController extends Controller
                 $data = $p->toArray();
                 $data['processing_epoch'] = app(\App\Services\ProductSheetProcessing::class)->epoch('draft', $p->id);
                 $entries = $p->metadata['vehicle_compatibilities'] ?? [];
-                if (!$entries) $entries = array_map(fn ($e) => $e + ['year_from' => $p->year_from, 'year_to' => $p->year_to], app(\App\Services\VehicleImageResolver::class)->vehicleEntries($p->brand, $p->model));
+                if (!$entries && $p->year_from !== null) $entries = array_map(fn ($e) => $e + ['year_from' => $p->year_from, 'year_to' => $p->year_to], app(\App\Services\VehicleImageResolver::class)->vehicleEntries($p->brand, $p->model));
                 $data['vehicle_groups'] = app(\App\Services\AutogenesiVehicleTransform::class)->groups($entries);
                 unset($data['metadata']['source_text']);
                 unset($data['metadata']['description_source']['html'], $data['metadata']['previous_copy'], $data['metadata']['capture_directory']);
@@ -191,14 +191,14 @@ class AutogenesiController extends Controller
     public function importChrome(Request $request, AutogenesiChromeImport $importer)
     {
         abort_unless(app()->environment('local'), 403);
-        $data = $request->validate(['package' => 'required|file|max:53248', 'brand' => 'required|string|max:80',
-            'model' => 'required|string|max:120', 'year_from' => 'required|integer|min:1',
-            'year_to' => 'required|integer|gte:year_from']);
+        $data = $request->validate(['package' => 'required|file|max:53248']);
+        $data += AutogenesiImport::chromeProductData($request->all());
         try {
             app(AutogenesiRunControl::class)->activate();
             $product = $importer->import($request->file('package'), Arr::except($data, ['package']));
 
-            return back()->with('status', 'Bozza #'.$product->id.' importata dal tuo Chrome.');
+            return redirect()->route('autogenesi.index', ['draft' => $product->id])
+                ->with('chrome_import_completed', $product->id);
         } catch (\Throwable $e) {
             report($e);
 
@@ -363,16 +363,16 @@ class AutogenesiController extends Controller
                 $variant['supplier_price'] = $cost;
                 $variant['supplier_price_edited'] = true;
                 $variant['supplier_price_edited_at'] = now()->toIso8601String();
-                $useRule = !$catalog || app(\App\Services\CatalogPriceUpdater::class)->isRadio(\App\Models\ConfiguratorProduct::findOrFail($product->id));
+                $useRule = $catalog ? app(\App\Services\CatalogPriceUpdater::class)->isRadio(\App\Models\ConfiguratorProduct::findOrFail($product->id)) : $product->category() === 'screen';
                 $variant['pricing'] = $useRule ? app(\App\Services\AutogenesiPrice::class)->quote($cost) : null;
                 if ($useRule && ($price === null || (isset($variant['selling_price']) && (float) $price === (float) $variant['selling_price']))) {
                     $price = $variant['pricing']['selling_price'];
                 }
             }
-            $variant['selling_price'] = $price !== null ? ($catalog ? number_format((float) $price, 2, '.', '') : number_format(ceil((float) $price), 0, '.', '')) : null;
+            $variant['selling_price'] = $price !== null ? ($catalog || $product->category() !== 'screen' ? number_format((float) $price, 2, '.', '') : number_format(ceil((float) $price), 0, '.', '')) : null;
         }
         unset($variant);
-        $variants = $catalog ? $variants : app(AutogenesiVariants::class)->normalize($variants);
+        $variants = $catalog || $product->category() !== 'screen' ? $variants : app(AutogenesiVariants::class)->normalize($variants);
         $vehicleData = [];
         if (isset($data['vehicles'])) {
             $entries = [];
@@ -427,7 +427,7 @@ class AutogenesiController extends Controller
     {
         abort_unless(app()->environment('local'), 403);
         $catalog = $product instanceof \App\Models\CatalogProductSheet;
-        $useRule = !$catalog || app(\App\Services\CatalogPriceUpdater::class)->isRadio(\App\Models\ConfiguratorProduct::findOrFail($product->id));
+        $useRule = $catalog ? app(\App\Services\CatalogPriceUpdater::class)->isRadio(\App\Models\ConfiguratorProduct::findOrFail($product->id)) : $product->category() === 'screen';
         $data = $request->validate(['label' => ['required', 'string', 'max:500', 'not_regex:/360/u'],
             'supplier_price' => ['required', 'numeric', 'gt:0', 'max:999999', 'decimal:0,2'],
             'selling_price' => ($useRule ? 'nullable' : 'required').'|numeric|gt:0|max:999999']);
@@ -446,9 +446,9 @@ class AutogenesiController extends Controller
             do { $sku = $prefix.$current->source_id.'-M'.\Illuminate\Support\Str::upper(\Illuminate\Support\Str::random(8)); }
             while (in_array($sku, array_column($variants, 'sku'), true));
             $variants[] = ['label' => $label, 'source_label' => $label, 'label_edited' => true, 'sku' => $sku,
-                'supplier_price' => $cost, 'currency' => 'EUR', 'selling_price' => isset($data['selling_price']) ? ($catalog ? number_format((float) $data['selling_price'], 2, '.', '') : (string) (int) ceil((float) $data['selling_price'])) : $pricing['selling_price'],
+                'supplier_price' => $cost, 'currency' => 'EUR', 'selling_price' => isset($data['selling_price']) ? ($catalog || !$useRule ? number_format((float) $data['selling_price'], 2, '.', '') : (string) (int) ceil((float) $data['selling_price'])) : $pricing['selling_price'],
                 'pricing' => $pricing, 'source_options' => [], 'observed_at' => now()->toIso8601String(), 'manual' => true];
-            $current->update(['variants' => $current instanceof \App\Models\CatalogProductSheet ? $variants : app(AutogenesiVariants::class)->normalize($variants)]);
+            $current->update(['variants' => $current instanceof \App\Models\CatalogProductSheet || !$useRule ? $variants : app(AutogenesiVariants::class)->normalize($variants)]);
         });
         app(AutogenesiExport::class)->writeFiles($product->fresh());
         return back()->with('status', 'Variante aggiunta.');
@@ -722,6 +722,9 @@ class AutogenesiController extends Controller
     {
         $drafts = AutogenesiProduct::where('status', 'draft')->orderBy('id')->get();
         abort_if($drafts->isEmpty(), 409, 'Nessuna bozza da esportare.');
+        if ($drafts->contains(fn ($draft) => !$draft->hasExportPrices())) {
+            return back()->withErrors(['export' => 'Imposta il prezzo di vendita di ogni variante dei prodotti non radio prima di esportarli.']);
+        }
         $disk = Storage::disk('local');
         $disk->makeDirectory('autogenesi/exports/catalogo');
         $name = 'autogenesi-catalogo-bozze-'.now('Europe/Rome')->format('Y-m-d').'.xlsx';
@@ -733,6 +736,9 @@ class AutogenesiController extends Controller
 
     public function export(AutogenesiProduct $product, AutogenesiExport $exporter, Request $request)
     {
+        if (!$product->hasExportPrices()) {
+            return back()->withErrors(['export' => 'Imposta il prezzo di vendita di ogni variante prima di esportare il prodotto.']);
+        }
         $files = $exporter->writeFiles($product);
 
         return response()->download($files['excel'], $product->handle.'-autogenesi.xlsx');

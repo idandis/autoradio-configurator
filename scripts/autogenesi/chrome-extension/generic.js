@@ -19,7 +19,22 @@
   const matchesPage = p => {
     try { return new URL(p.url || p['@id'], url).pathname === url.pathname; } catch { return false; }
   };
-  const product = candidates.find(p => type(p, 'ProductGroup') && matchesPage(p)) || candidates.find(matchesPage) || (candidates.length === 1 ? candidates[0] : null);
+  let product = candidates.find(p => type(p, 'ProductGroup') && matchesPage(p)) || candidates.find(matchesPage) || (candidates.length === 1 ? candidates[0] : null);
+  const typeRsound = ['type-rsound.com', 'www.type-rsound.com'].includes(url.hostname);
+  if (!product && typeRsound) {
+    const form = document.querySelector('#product_addtocart_form');
+    const name = document.querySelector('h1')?.textContent.trim();
+    const prices = document.querySelectorAll('.product-info-main [data-price-type="finalPrice"][data-price-amount]');
+    const currency = document.querySelector('meta[property="product:price:currency"]')?.content;
+    if (!name || !form?.querySelector('#product-addtocart-button:enabled') || prices.length !== 1 ||
+        form.querySelector('[name^="super_attribute"],[name^="options"],.product-options-wrapper') ||
+        !currency || !prices[0].textContent.includes('€')) {
+      throw new Error('Type-Rsound: prezzo esatto o variante acquistabile non leggibile.');
+    }
+    const image = [...document.querySelectorAll('[data-gallery-role="gallery-placeholder"] .fotorama__stage__frame[href]')]
+      .map(frame => frame.getAttribute('href'));
+    product = { name, image, offers: { price: prices[0].dataset.priceAmount, priceCurrency: currency } };
+  }
   if (!product) throw new Error('Scheda non riconosciuta: il sito non espone dati Product/JSON-LD leggibili.');
   const text = html => { const el = document.createElement('div'); el.innerHTML = String(html || ''); el.querySelectorAll('script,style,iframe').forEach(n => n.remove()); return el.textContent.trim(); };
   const money = value => {
@@ -49,7 +64,8 @@
     if (!value) return null;
     try { const u = new URL(value, url); return u.protocol === 'https:' && !u.username && !u.password && !u.port ? u.href : null; } catch { return null; }
   };
-  const root = document.querySelector('[itemprop="description"],.product__description,.product-description,#tab-description,.woocommerce-Tabs-panel--description');
+  const root = (typeRsound && document.querySelector('#description .product.attribute.description, #description.data.item.content')) ||
+    document.querySelector('[itemprop="description"],.product__description,.product-description,#tab-description,.woocommerce-Tabs-panel--description');
   const clone = root?.cloneNode(true);
   clone?.querySelectorAll('script,style,iframe,form,input,button').forEach(el => el.remove());
   const description = clone?.textContent.trim() || text(product.description);
@@ -64,7 +80,8 @@
   }
   if (gallery.length < 3) throw new Error('Servono almeno tre immagini prodotto leggibili.');
   const specifications = [product.additionalProperty || []].flat().filter(p => p?.name && p?.value != null).map(p => ({ name: text(p.name), value: text(p.value) }));
-  for (const row of document.querySelectorAll('.woocommerce-product-attributes tr,.product-specifications tr,[itemprop="additionalProperty"]')) {
+  const specsSelector = '.woocommerce-product-attributes tr,.product-specifications tr,[itemprop="additionalProperty"]';
+  for (const row of document.querySelectorAll(typeRsound ? specsSelector + ',#product-attribute-specs-table tr' : specsSelector)) {
     const name = row.querySelector('th,[itemprop="name"]')?.textContent.trim();
     const value = row.querySelector('td,[itemprop="value"]')?.textContent.trim();
     if (name && value && !specifications.some(s => s.name === name)) specifications.push({ name, value });
@@ -78,4 +95,4 @@
     variants, gallery: gallery.slice(0, 12), captured_at: new Date().toISOString(), source_text: source_title + '\n' + description,
     description: { text: description, html: clone?.innerHTML || '', specifications, image_urls, complete: true },
     warnings: ['Acquisizione generica da dati pubblicati nella pagina; verificare varianti, compatibilità e dotazione.', ...(!specifications.length ? ['Tabella specifiche non disponibile nella pagina.'] : [])] };
-})();
+})().catch(error => ({ error: error.message }));

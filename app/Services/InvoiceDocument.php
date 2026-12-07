@@ -32,6 +32,9 @@ class InvoiceDocument
         $paragraph = fn (?string $value) => $value ? '<p>'.e($value).'</p>' : '';
         $totalRow = fn ($label, $amount) => '<div class="total-row"><div>'.e($label).'</div><div class="amount">'.$money($amount).'</div></div>';
         $base = (int) round($invoice->total_cents / (1 + $details['rate'] / 100));
+        $taxLabel = $details['tax'] === 'IVA' && (float) $details['rate'] === 0.0
+            ? 'IVA no repercutido'
+            : $details['tax'].' ('.$details['rate'].' %)';
         $rows = collect($details['items'])->map(fn ($item) => '<tr><td>'.e($item['description']).'</td><td class="center">'.e($item['quantity']).'</td><td class="money">'
             .$money($item['unit_cents']).'</td><td class="money">'.$money($item['unit_cents'] * $item['quantity']).'</td></tr>')->implode('');
         $address = fn (array $data) => collect([
@@ -90,7 +93,7 @@ class InvoiceDocument
             'rows' => $rows,
             'invoice_notes' => '<section class="notes">'.$invoiceNotes.'</section>',
             'invoice_totals' => '<section class="totals">'.$totalRow('Base imponible', $base)
-                .$totalRow($details['tax'].' ('.$details['rate'].' %)', $invoice->total_cents - $base)
+                .$totalRow($taxLabel, $invoice->total_cents - $base)
                 .$totalRow('Total factura', $invoice->total_cents).'</section>',
             'footer_email' => e(strtoupper($issuer['email'])),
             'domain' => 'WWW.AUTORADIOCANARIO.COM',

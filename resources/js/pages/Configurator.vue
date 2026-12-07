@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelName } from '@/lib/vehicle-transform';
 import { statisticSessionUuid, statisticReferrer, trackVisitorEntry } from '@/lib/visitorStatistics';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
@@ -350,13 +351,16 @@ const vehicleBrandModelEntries = (
     });
 };
 
+const sameVehicleModel = (a: string | null, b: string | null) =>
+    a === b || (a !== null && b !== null && modelName(a) === modelName(b));
+
 const supportsVehicleCombination = (
     brandList: string | null | undefined,
     modelList: string | null | undefined,
     selectedBrand: string | null,
     selectedModel: string | null,
 ) => selectedBrand === null || selectedModel === null || vehicleBrandModelEntries(brandList, modelList)
-    .some((entry) => entry.brand === selectedBrand && entry.model === selectedModel);
+    .some((entry) => entry.brand === selectedBrand && sameVehicleModel(entry.model, selectedModel));
 
 const supportsVehicleBrand = (
     brandList: string | null | undefined,
@@ -559,7 +563,7 @@ const handleVehicleYearChange = async (event: Event) => {
 };
 
 const selectVehicleModel = async (model: string, focusScreenButton = false) => {
-    if (selectedModel.value === model) {
+    if (sameVehicleModel(selectedModel.value, model)) {
         selectedModel.value = null;
         selectedScreenVariantIds.value = [];
         selectedCameraKeys.value = [];
@@ -621,7 +625,7 @@ const openVehicleSelection = () => {
 };
 const completeMobileVehicle = async (vehicle: { brand: string | null; model: string | null; year: number | null }) => {
     if (!vehicle.brand || !vehicle.model || vehicle.year === null) return;
-    if (selectedBrand.value === vehicle.brand && selectedModel.value === vehicle.model && selectedYear.value === vehicle.year) {
+    if (selectedBrand.value === vehicle.brand && sameVehicleModel(selectedModel.value, vehicle.model) && selectedYear.value === vehicle.year) {
         openSteps.value = [...openSteps.value.filter(step => step !== 'vehicle' && step !== 'screen'), 'screen'];
         await nextTick();
         window.requestAnimationFrame(() => screenStepButton.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -1122,7 +1126,7 @@ const models = computed(() => {
                         year <= entry.yearTo
                     );
                 })
-                .map((entry) => indexedVehicleModel(entry.model).model)
+                .map((entry) => modelName(indexedVehicleModel(entry.model).model))
                 .filter(Boolean),
         ),
     ].sort((first, second) => first.localeCompare(second, props.locale, {
@@ -1216,7 +1220,7 @@ const selectedCompatibilityEntry = computed(() => {
         compatibilityEntries.value.find(
             (entry) =>
                 entry.brand === selectedBrand.value &&
-                entry.model === selectedModel.value &&
+                sameVehicleModel(entry.model, selectedModel.value) &&
                 entry.yearFrom !== null &&
                 entry.yearTo !== null &&
                 selectedYear.value! >= entry.yearFrom &&
@@ -1817,7 +1821,7 @@ const restoreConfiguratorState = async () => {
         const modelIsValid = brand !== null && year !== null && typeof state.selectedModel === 'string'
             && compatibilityEntries.value.some((entry) =>
                 entry.brand === brand
-                && entry.model === state.selectedModel
+                && sameVehicleModel(entry.model, state.selectedModel)
                 && entry.yearFrom !== null
                 && entry.yearTo !== null
                 && year >= entry.yearFrom
@@ -1994,7 +1998,7 @@ const applySharedConfiguration = async (configuration: SharedConfigurationPayloa
         && Number.isInteger(year)
         && compatibilityEntries.value.some((entry) =>
             entry.brand === resolvedBrand
-            && entry.model === model
+            && sameVehicleModel(entry.model, model)
             && entry.yearFrom !== null
             && entry.yearTo !== null
             && year >= entry.yearFrom
@@ -4672,7 +4676,7 @@ watch(
                                         @click="selectVehicleModel(model)"
                                         class="rounded-lg border px-4 py-3 text-sm transition"
                                         :class="
-                                            selectedModel === model
+                                            sameVehicleModel(selectedModel, model)
                                                 ? 'border-amber-400 bg-amber-400 text-black'
                                                 : 'border-amber-400 bg-[#121212] text-amber-400 active:bg-amber-400 active:text-black md:hover:bg-amber-400 md:hover:text-black'
                                         "

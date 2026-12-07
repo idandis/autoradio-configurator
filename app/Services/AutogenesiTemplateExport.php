@@ -14,6 +14,8 @@ class AutogenesiTemplateExport
 {
     public const RADIO_CATEGORY = 'Vehicles & Parts > Vehicle Parts & Accessories > Motor Vehicle Electronics > Motor Vehicle A/V Players & In-Dash Systems';
 
+    public const AMPLIFIER_CATEGORY = 'Vehicles & Parts > Vehicle Parts & Accessories > Motor Vehicle Electronics > Motor Vehicle Amplifiers';
+
     public const CHANNELS = [
         'Published: Online Store' => 'TRUE',
         'Published: Point of Sale' => 'FALSE',
@@ -67,15 +69,17 @@ class AutogenesiTemplateExport
 
     public function rowsAndFiles(AutogenesiProduct $p): array
     {
+        $category = $p->category();
+        $radio = $category === 'screen';
         $images = $this->images($p);
         $dashboard = $this->dashboardExport($p, $images);
         $fields = app(AutogenesiVehicleTransform::class)->fromFields($p->brand, $p->model);
         $base = array_replace(array_fill_keys($this->columns(), ''), [
             'Title' => $p->title, 'Handle' => $p->handle, 'ID' => $p->metadata['shopify_product_id'] ?? '',
-            'Type' => 'Radio AM/FM', 'Body HTML' => $p->body_html, self::BRAND => $fields['brand'],
-            self::DIN => $this->din($p), self::MODEL => $fields['model'], self::YEAR => $p->year_from.'-'.$p->year_to,
+            'Type' => \App\Models\ConfiguratorProduct::CATALOG_TYPES[$category], 'Body HTML' => $p->body_html, self::BRAND => $fields['brand'],
+            self::DIN => $radio ? $this->din($p) : '', self::MODEL => $fields['model'], self::YEAR => $p->year_from && $p->year_to ? $p->year_from.'-'.$p->year_to : '',
             self::DASHBOARD => $dashboard['value'], 'Status' => 'Active',
-            'Vendor' => 'ARC', 'Category' => self::RADIO_CATEGORY, 'Command' => 'MERGE', ...self::CHANNELS,
+            'Vendor' => $p->metadata['product_brand'] ?? 'ARC', 'Category' => match ($category) { 'screen' => self::RADIO_CATEGORY, 'amplifier' => self::AMPLIFIER_CATEGORY, default => '' }, 'Command' => 'MERGE', ...self::CHANNELS,
         ]);
         $rows = [];
         $labels = $this->uniqueVariantLabels(array_column($p->variants, 'label'));
@@ -128,7 +132,7 @@ class AutogenesiTemplateExport
             'Handle' => ['Bozza', 'Handle univoco già memorizzato.'],
             'ID' => ['Assegnato da Shopify', 'Vuoto per un nuovo prodotto: non usare ID locale o ID AliExpress.'],
             'Variant ID' => ['Assegnato da Shopify', 'Vuoto: Matrixify ricrea le varianti; sincronizzare i nuovi ID Shopify dopo l’importazione.'],
-            'Type' => ['Classificazione', 'Radio AM/FM, come il modello allegato.'],
+            'Type' => ['Classificazione', 'Tipo corrispondente alla categoria del prodotto.'],
             'Variant Price' => ['Varianti', 'Prezzo di vendita attuale salvato; non il costo fornitore né una vecchia stima.'],
             'Variant SKU' => ['Varianti', 'SKU interno stabile; non rinumerare dopo eliminazioni.'],
             'Body HTML' => ['Bozza', 'Descrizione HTML corrente, comprese le modifiche manuali.'],

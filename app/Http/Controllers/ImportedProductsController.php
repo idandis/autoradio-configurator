@@ -231,10 +231,9 @@ class ImportedProductsController extends Controller
             'year_from' => ['required', 'integer', 'min:1', 'max:65535'],
             'year_to' => ['required', 'integer', 'gte:year_from', 'max:65535'],
         ]);
-        $data['brand'] = mb_strtoupper(trim($data['brand']));
-        $data['model'] = mb_strtoupper(trim($data['model']));
         $entries = app(\App\Services\VehicleImageResolver::class)->vehicleEntries($data['brand'], $data['model']);
         if (! $entries) throw \Illuminate\Validation\ValidationException::withMessages(['model' => 'Controlla le associazioni: ogni numero deve corrispondere a una marca.']);
+        $data = array_replace($data, app(\App\Services\AutogenesiVehicleTransform::class)->fields($entries));
         $meta = $product->meta ?? [];
         unset($meta['vehicle_compatibilities']);
         $product->update($data + ['meta' => $meta]);
@@ -282,9 +281,9 @@ class ImportedProductsController extends Controller
         $products = ConfiguratorProduct::query()
             ->with('variants:id,configurator_product_id,title,sku,option_value,price,image_url,meta')
             ->withCount('variants')
-            ->whereIn('category', ['screen', 'camera', 'speaker', 'accessory'])
+            ->whereIn('category', array_keys(ConfiguratorProduct::CATALOG_TYPES))
             ->when($date !== '', fn ($query) => $query->whereIn('id', app(\App\Services\ImportedProductsExport::class)->idsOnDate($date)))
-            ->when(in_array($category, ['screen', 'camera', 'speaker', 'accessory'], true), function ($query) use ($category) {
+            ->when(in_array($category, array_keys(ConfiguratorProduct::CATALOG_TYPES), true), function ($query) use ($category) {
                 $query->where('category', $category);
             })
             ->when($search !== '', function ($query) use ($search) {
@@ -295,7 +294,9 @@ class ImportedProductsController extends Controller
                         ->orWhere('title_en', 'like', "%{$search}%")
                         ->orWhere('handle', 'like', "%{$search}%")
                         ->orWhere('brand', 'like', "%{$search}%")
-                        ->orWhere('model', 'like', "%{$search}%");
+                        ->orWhere('model', 'like', "%{$search}%")
+                        ->orWhere('meta->product_brand', 'like', "%{$search}%")
+                        ->orWhere('meta->product_model', 'like', "%{$search}%");
                 });
             })
             ->orderBy('category')
@@ -314,6 +315,8 @@ class ImportedProductsController extends Controller
                 'body_html_en' => ProductHtml::sanitize($product->body_html_en),
                 'category' => $product->category,
                 'subtype' => $product->subtype,
+                'product_brand' => $product->meta['product_brand'] ?? null,
+                'product_model' => $product->meta['product_model'] ?? null,
                 'brand' => $product->brand,
                 'model' => $product->model,
                 'year_from' => $product->year_from,
@@ -336,6 +339,7 @@ class ImportedProductsController extends Controller
 
         return Inertia::render('ImportedProducts', [
             'canRecoverDsers' => app()->environment('local'),
+            'productCategories' => ConfiguratorProduct::CATALOG_TYPES,
             'priceUpdate' => fn () => app(CatalogPriceUpdateController::class)->snapshot($request->user()->id),
             'dsersStatus' => $request->session()->get('status'),
             'importDates' => fn () => app(\App\Services\ImportedProductsExport::class)->dates(),

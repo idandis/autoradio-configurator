@@ -12,14 +12,14 @@ import ProductSilhouette from '@/components/ProductSilhouette.vue';
 import AutogenesiApiSearch from '@/components/AutogenesiApiSearch.vue';
 
 type Variant = { manual?: boolean; label: string; sku: string; supplier_price: string; currency: string; selling_price: string | null; pricing?: { markup: string; customs_estimate: string } };
-type Product = { processing_epoch?: string; vehicle_groups?: { brand: string; model: string; year_from: number; year_to: number }[]; id: number; title: string; body_html: string; status: string; brand: string; model: string; year_from: number; year_to: number; source_url: string; variants: Variant[]; images: { id: string; ai_edited: boolean; image_reframed?: boolean; resolution_upscaled?: boolean; dashboard_selected: boolean; shopify_file_reference: string; ai_generated: boolean; web_sources: string[]; manually_cropped: boolean; local_only: boolean; url: string; source_url: string | null; role: string; width: number; height: number }[]; metadata: { variant_acquisition?: { complete: boolean; detected: number; captured: number; skipped: string[] } | null; additional_source_urls?: string[]; vehicle_compatibilities?: { brand: string; model: string; year_from: number; year_to: number }[]; configurator_import?: { product_id: number; imported_at: string }; seller?: string; source_title?: string; warnings?: string[]; captured_at?: string; description_source?: { text: string; specifications: { name: string; value: string }[]; images: unknown[] }; description_notes?: string[]; description_generation?: { generated_at: string } } };
+type Product = { processing_epoch?: string; vehicle_groups?: { brand: string; model: string; year_from: number; year_to: number }[]; id: number; title: string; body_html: string; status: string; brand: string; model: string; year_from: number; year_to: number; source_url: string; variants: Variant[]; images: { id: string; ai_edited: boolean; image_reframed?: boolean; resolution_upscaled?: boolean; dashboard_selected: boolean; shopify_file_reference: string; ai_generated: boolean; web_sources: string[]; manually_cropped: boolean; local_only: boolean; url: string; source_url: string | null; role: string; width: number; height: number }[]; metadata: { category?: string; product_brand?: string; product_model?: string; variant_acquisition?: { complete: boolean; detected: number; captured: number; skipped: string[] } | null; additional_source_urls?: string[]; vehicle_compatibilities?: { brand: string; model: string; year_from: number; year_to: number }[]; configurator_import?: { product_id: number; imported_at: string }; seller?: string; source_title?: string; warnings?: string[]; captured_at?: string; description_source?: { text: string; specifications: { name: string; value: string }[]; images: unknown[] }; description_notes?: string[]; description_generation?: { generated_at: string } } };
 type Candidate = { title: string; source_url: string; price_text?: string; verified?: boolean };
 type SupplierCandidate = { title: string; url: string; image_url: string | null };
 type Search = { query: string; origin: string; url: string; mode?: 'links' | 'best_price'; selected?: Candidate | null; inspected_count?: number; vehicle: { brand: string; model: string; year_from: number; year_to: number }; candidates: Candidate[] };
 type BatchItem = { id: number; query: string; status: string; source_url: string | null; product_id: number | null; error: string | null };
 type Batch = { id: number; engine?: 'api' | 'browser'; status: string; total: number; items: BatchItem[] };
 type Detection = { mode?: 'year' | 'brand'; checked_count?: number; brand?: string; year_from?: number; year_to?: number; year: number | null; complete?: boolean; target?: number; researched_at: string; compared_at: string; notes: string; import_list: string; counts: { catalog: number; draft: number; missing: number }; sources: string[]; cars: { brand: string; model: string; year_from?: number; year_to?: number; missing_ranges?: number[][]; camera_only?: boolean; cameras_present?: boolean; market: string; rank: number | null; units: number | null; evidence: string; source_url: string; status: 'catalog' | 'draft' | 'missing' }[] };
-const props = defineProps<{ errors?: { export?: string; shopify_ids?: string }; shopifyIdSync?: { status: string; total: number; checked: number; products: number; variants: number; missing: number; unmatched: number; errors: number } | null; reimportImagesResult?: string | null; yearRangeChanged?: { year_from: number; year_to: number } | null; autogenesiCandidates?: SupplierCandidate[]; catalogEdit?: boolean; catalogRadio?: boolean; catalogCategory?: string; products: Product[]; local: boolean; apiConnection?: { connected: boolean; expires_at: number | null } | null; workerError?: string | null; detection?: Detection | null; detectionMaxYear: number; search?: Search | null; directImport?: { source_url: string } | null; batches: Batch[] }>();
+const props = defineProps<{ errors?: { export?: string; shopify_ids?: string }; shopifyIdSync?: { status: string; total: number; checked: number; products: number; variants: number; missing: number; unmatched: number; errors: number } | null; reimportImagesResult?: string | null; yearRangeChanged?: { year_from: number; year_to: number } | null; autogenesiCandidates?: SupplierCandidate[]; catalogEdit?: boolean; catalogRadio?: boolean; catalogCategory?: string; productCategories?: Record<string, string>; openDraftId?: number; chromeImportCompleted?: number; products: Product[]; local: boolean; apiConnection?: { connected: boolean; expires_at: number | null } | null; workerError?: string | null; detection?: Detection | null; detectionMaxYear: number; search?: Search | null; directImport?: { source_url: string } | null; batches: Batch[] }>();
 const shopifySyncForm = useForm({});
 const syncShopifyIds = () => shopifySyncForm.post('/autogenesi/sync-shopify-ids', { preserveScroll: true });
 const sheetUrl = (id: number) => props.catalogEdit ? `/imported-products/${id}/sheet` : `/autogenesi/${id}`;
@@ -37,7 +37,9 @@ const fillDetectedList = () => {
 const detectMissing = () => detectionForm.post('/autogenesi/detect-missing', { preserveScroll: true, onSuccess: fillDetectedList });
 
 const fileError = ref('');
-const chromeImport = useForm({ package: null as File | null, brand: '', model: '', year_from: '' as number | string, year_to: '' as number | string });
+const chromeImport = useForm({ package: null as File | null, category: 'screen', product_brand: '', product_model: '', brand: '', model: '', year_from: '' as number | string, year_to: '' as number | string });
+const chromeVehicle = ref(false);
+const chromeRequiresVehicle = computed(() => chromeImport.category === 'screen' || chromeVehicle.value);
 const loadChromePackage = (event: Event) => {
     chromeImport.package = (event.target as HTMLInputElement).files?.[0] ?? null;
     chromeImport.clearErrors('package');
@@ -46,7 +48,10 @@ const loadChromePackage = (event: Event) => {
         chromeImport.package = null;
     }
 };
-const importFromChrome = () => chromeImport.post('/autogenesi/import-chrome', { forceFormData: true, preserveScroll: true, onSuccess: () => chromeImport.reset('package') });
+const importFromChrome = () => chromeImport.transform(data => chromeRequiresVehicle.value
+    ? data
+    : { ...data, brand: '', model: '', year_from: '', year_to: '' },
+).post('/autogenesi/import-chrome', { forceFormData: true, preserveScroll: true, onSuccess: () => chromeImport.reset('package') });
 const retryingList = ref<number | null>(null);
 const itemForm = useForm({});
 const stopping = ref(false);
@@ -361,11 +366,12 @@ const costQuotes = ref<Record<string, CostQuote>>({});
 const costTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let costEpoch = 0;
 onUnmounted(() => { costEpoch++; costTimers.forEach(clearTimeout); });
+const radioPricing = computed(() => props.catalogEdit ? props.catalogRadio : (selected.value?.metadata.category ?? 'screen') === 'screen');
 const recalculateCost = (sku: string, event: Event) => {
     const variant = editing.variants.find(v => v.sku === sku);
     if (!variant) return;
     variant.supplier_price = (event.target as HTMLInputElement).value;
-    if (props.catalogEdit && !props.catalogRadio) return;
+    if (!radioPricing.value) return;
     clearTimeout(costTimers.get(sku));
     const cost = String(variant.supplier_price);
     const sale = variant.selling_price;
@@ -401,13 +407,13 @@ const open = (p: Product, preserveEdits = false) => {
     editing.title = p.title;
     editing.body_html = p.body_html;
     const brands = p.brand.split(' | ');
-    editing.vehicles = props.catalogEdit && (!p.brand?.trim() || !p.model?.trim()) ? [] : p.vehicle_groups?.length ? p.vehicle_groups.map(v => ({ ...v })) : p.metadata.vehicle_compatibilities?.length
+    editing.vehicles = !p.brand?.trim() || !p.model?.trim() ? [] : p.vehicle_groups?.length ? p.vehicle_groups.map(v => ({ ...v })) : p.metadata.vehicle_compatibilities?.length
         ? p.metadata.vehicle_compatibilities.map(v => ({ brand: v.brand, model: v.model, year_from: v.year_from, year_to: v.year_to }))
         : p.model.split(' | ').flatMap(value => {
             const match = value.match(/^\s*(\d+)\s*[:：]\s*(.+)$/);
             return (match ? [brands[Number(match[1]) - 1] || ''] : brands).map(brand => ({ brand, model: match ? match[2] : value, year_from: p.year_from, year_to: p.year_to }));
         });
-    editing.variants = p.variants.map(v => ({ sku: v.sku, label: v.label, supplier_price: v.supplier_price, selling_price: v.selling_price === null ? null : props.catalogEdit ? String(v.selling_price) : String(Math.ceil(Number(v.selling_price))) }));
+    editing.variants = p.variants.map(v => ({ sku: v.sku, label: v.label, supplier_price: v.supplier_price, selling_price: v.selling_price === null ? null : !radioPricing.value || props.catalogEdit ? String(v.selling_price) : String(Math.ceil(Number(v.selling_price))) }));
     editingBase = JSON.parse(JSON.stringify(editing.data()));
     if (previous && baseline) for (const key of Object.keys(previous) as (keyof typeof baseline)[]) {
         if (JSON.stringify(previous[key]) !== JSON.stringify(baseline[key]) && JSON.stringify(editingBase![key]) === JSON.stringify(baseline[key])) Object.assign(editing, { [key]: previous[key] });
@@ -461,31 +467,33 @@ const deleteVariant = (sku: string) => {
         editing.variants = (selected.value?.variants ?? []).map(v => edits.get(v.sku) ?? { sku: v.sku, label: v.label, supplier_price: v.supplier_price, selling_price: v.selling_price });
     } });
 };
+const sheetData = ({ vehicles, ...data }: ReturnType<typeof editing.data>) =>
+    vehicles.some(v => v.brand && v.model) ? { ...data, vehicles } : data;
 const catalogImport = useForm({});
 const catalogAll = useForm({});
 const importAllConfigurator = () => {
     if (catalogAll.processing || catalogImport.processing || editing.processing || layout.processing || imageAi.processing || dashboard.processing || cropping.processing || uploading.processing || removing.value) return;
     const run = () => catalogAll.post('/autogenesi/import-all-configurator', { preserveScroll: true, onSuccess: () => { selectedId.value = null; } });
-    if (selected.value) editing.patch(`${sheetUrl(selected.value.id)}`, { headers: sheetHeaders(), preserveScroll: true, onSuccess: run });
+    if (selected.value) editing.transform(sheetData).patch(`${sheetUrl(selected.value.id)}`, { headers: sheetHeaders(), preserveScroll: true, onSuccess: run });
     else run();
 };
 const importConfigurator = () => {
     if (!selected.value || editing.processing || catalogImport.processing || removingVariant.processing || dashboard.processing || catalogAll.processing || layout.processing || imageAi.processing || cropping.processing || uploading.processing) return;
     const id = selected.value.id;
     catalogImport.clearErrors();
-    editing.patch(`${sheetUrl(id)}`, { headers: sheetHeaders(), preserveScroll: true, onSuccess: () => {
+    editing.transform(sheetData).patch(`${sheetUrl(id)}`, { headers: sheetHeaders(), preserveScroll: true, onSuccess: () => {
         if (selected.value?.id === id) open(selected.value);
         catalogImport.post(`${sheetUrl(id)}/import-configurator`, { headers: sheetHeaders(), preserveScroll: true });
     } });
 };
-const save = () => selected.value && vehicleValid.value && editing.transform(data => props.catalogEdit && !data.vehicles.some(v => v.brand && v.model) ? (({ vehicles, ...rest }) => rest)(data) : data).patch(`${sheetUrl(selected.value.id)}`, { headers: sheetHeaders(), preserveScroll: true, onSuccess: () => { if (selected.value) open(selected.value); } });
+const save = () => selected.value && vehicleValid.value && editing.transform(sheetData).patch(`${sheetUrl(selected.value.id)}`, { headers: sheetHeaders(), preserveScroll: true, onSuccess: () => { if (selected.value) open(selected.value); } });
 const exportProduct = () => {
     if (!selected.value || editing.processing || recreatingVariants.value) return;
     const id = selected.value.id;
     const download = () => { window.location.assign(props.catalogEdit ? `/imported-products/${id}/sheet/export` : `/autogenesi/${id}/export`); };
     if (!props.local) { download(); return; }
     if (!vehicleValid.value) return;
-    editing.transform(data => props.catalogEdit && !data.vehicles.some(v => v.brand && v.model) ? (({ vehicles, ...rest }) => rest)(data) : data)
+    editing.transform(sheetData)
         .patch(sheetUrl(id), { headers: sheetHeaders(), preserveScroll: true, onSuccess: () => {
             if (selected.value?.id === id) open(selected.value);
             download();
@@ -541,6 +549,10 @@ const interruptSheet = async () => {
     finally { sheetStopping.value = false; }
 };
 watch(() => props.products, products => { if (props.catalogEdit && products[0]) open(products[0], true); }, { immediate: true });
+watch(() => [props.openDraftId, props.chromeImportCompleted], () => {
+    if (props.openDraftId) openBatchProduct(props.openDraftId);
+}, { immediate: true });
+
 </script>
 
 <template>
@@ -660,17 +672,28 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
                 <li><a href="/autogenesi/chrome-extension" class="text-blue-600 underline">Scarica l’estensione ZIP</a> ed estraila.</li>
                 <li>Apri <code>chrome://extensions</code>, attiva «Modalità sviluppatore», premi «Carica estensione non pacchettizzata» e scegli la cartella estratta.</li>
                 <li>Apri il prodotto in euro (AliExpress o altro negozio con dati strutturati), espandi descrizione e specifiche. Per altri siti premi prima «Abilita altri siti» nel popup. Premi l’icona AutoGenesi → «Acquisisci questo prodotto».</li>
-                <li>Carica il file JSON scaricato e indica la vettura compatibile.</li>
+                <li>Carica il file JSON scaricato e scegli la categoria.</li>
             </ol>
             <p class="text-xs text-muted-foreground">Per fermare l’estensione chiudi la scheda prodotto. «Ferma tutto» controlla i processi locali di AutoGenesi.</p>
             <form class="space-y-3 pt-3" @submit.prevent="importFromChrome">
                 <input type="file" accept=".json,application/json" required class="block w-full text-sm" @change="loadChromePackage" />
-                <div class="grid gap-3 sm:grid-cols-4">
-                    <label class="text-sm">Marca<input v-model="chromeImport.brand" required class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
-                    <label class="text-sm">Modello<input v-model="chromeImport.model" required class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
+                <label class="block text-sm">Categoria
+                    <select v-model="chromeImport.category" class="mt-1 w-full rounded-md border bg-background px-3 py-2 sm:w-auto">
+                        <option v-for="(label, category) in productCategories" :key="category" :value="category">{{ label }}</option>
+                    </select>
+                </label>
+                <div v-if="chromeImport.category !== 'screen'" class="grid gap-3 sm:grid-cols-2">
+                    <label class="text-sm">Marca prodotto<input v-model="chromeImport.product_brand" required maxlength="80" class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
+                    <label class="text-sm">Modello prodotto<input v-model="chromeImport.product_model" required maxlength="120" class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
+                    <label class="flex items-center gap-2 text-sm"><input v-model="chromeVehicle" type="checkbox" /> Aggiungi compatibilità veicolo</label>
+                </div>
+                <div v-if="chromeRequiresVehicle" class="grid gap-3 sm:grid-cols-4">
+                    <label class="text-sm">Marca auto<input v-model="chromeImport.brand" required class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
+                    <label class="text-sm">Modello auto<input v-model="chromeImport.model" required class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
                     <label class="text-sm">Dal<input v-model.number="chromeImport.year_from" required type="number" min="1" class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
                     <label class="text-sm">Al<input v-model.number="chromeImport.year_to" required type="number" :min="chromeImport.year_from || 1" class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
                 </div>
+                <p v-if="chromeImportCompleted" role="status" class="text-sm text-emerald-500">Importazione completata. <button type="button" class="underline" @click="openBatchProduct(chromeImportCompleted)">Apri bozza #{{ chromeImportCompleted }}</button></p>
                 <p v-for="(error, key) in chromeImport.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
                 <button :disabled="chromeImport.processing || !chromeImport.package" class="rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50">{{ chromeImport.processing ? 'Lettura immagini e generazione scheda…' : 'Importa acquisizione come bozza' }}</button>
             </form>
@@ -695,12 +718,13 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
         <div class="overflow-x-auto rounded-xl border">
             <table class="w-full text-left text-sm">
                 <thead class="bg-muted"><tr><th class="p-3">Prodotto</th><th class="p-3">Auto / anni</th><th class="p-3">Stato</th><th class="p-3">Immagini</th><th class="p-3">Varianti</th><th class="p-3">Link prodotto</th><th class="p-3">Azioni</th></tr></thead>
-                <tbody><tr v-for="p in products" :key="p.id" class="border-t"><td class="p-3"><button class="text-left font-medium underline underline-offset-4" @click="open(p)">{{ p.title }}</button></td><td class="p-3"><template v-if="p.metadata.vehicle_compatibilities?.length"><p v-for="(vehicle, i) in p.metadata.vehicle_compatibilities" :key="i">{{ vehicle.brand }} {{ vehicle.model }}<br />{{ vehicle.year_from }}–{{ vehicle.year_to }}</p></template><template v-else>{{ p.brand }} {{ p.model }}<br />{{ p.year_from }}–{{ p.year_to }}</template></td><td class="p-3"><span class="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">{{ p.metadata.configurator_import ? 'Importata nel configuratore' : 'Bozza · non visibile' }}</span></td><td class="p-3">{{ p.images.length }}</td><td class="p-3">{{ p.variants.length }}</td><td class="p-3"><a :href="p.source_url" class="break-all text-blue-600 underline" rel="noreferrer">{{ p.source_url }}</a><a v-for="url in p.metadata.additional_source_urls || []" :key="url" :href="url" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-blue-600 underline">{{ url }} ↗</a></td><td class="p-3"><button type="button" class="text-red-600 underline" @click="deleteProduct(p)">Cancella prodotto</button></td></tr><tr v-if="!products.length"><td colspan="7" class="p-6 text-muted-foreground">Nessuna bozza importata.</td></tr></tbody>
+                <tbody><tr v-for="p in products" :key="p.id" class="border-t"><td class="p-3"><button class="text-left font-medium underline underline-offset-4" @click="open(p)">{{ p.title }}</button><p class="text-xs text-muted-foreground">{{ productCategories?.[p.metadata.category ?? 'screen'] }}</p></td><td class="p-3"><template v-if="p.metadata.vehicle_compatibilities?.length"><p v-for="(vehicle, i) in p.metadata.vehicle_compatibilities" :key="i">{{ vehicle.brand }} {{ vehicle.model }}<br />{{ vehicle.year_from }}–{{ vehicle.year_to }}</p></template><template v-else-if="p.year_from">{{ p.brand }} {{ p.model }}<br />{{ p.year_from }}–{{ p.year_to }}</template><span v-else>—</span></td><td class="p-3"><span class="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">{{ p.metadata.configurator_import ? 'Importata nel configuratore' : 'Bozza · non visibile' }}</span></td><td class="p-3">{{ p.images.length }}</td><td class="p-3">{{ p.variants.length }}</td><td class="p-3"><a :href="p.source_url" class="break-all text-blue-600 underline" rel="noreferrer">{{ p.source_url }}</a><a v-for="url in p.metadata.additional_source_urls || []" :key="url" :href="url" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-blue-600 underline">{{ url }} ↗</a></td><td class="p-3"><button type="button" class="text-red-600 underline" @click="deleteProduct(p)">Cancella prodotto</button></td></tr><tr v-if="!products.length"><td colspan="7" class="p-6 text-muted-foreground">Nessuna bozza importata.</td></tr></tbody>
             </table>
         </div>
         </template>
         <section v-if="selected" id="autogenesi-review" class="space-y-5 rounded-xl border bg-card p-5">
             <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-semibold">{{ catalogEdit ? 'Scheda prodotto' : 'Verifica bozza' }} #{{ selected.id }}</h2><button type="button" :disabled="recreatingVariants || editing.processing || addingVariant.processing || removingVariant.processing || recreating.processing || reimporting.processing || imageAi.processing || dashboard.processing || layout.processing || uploading.processing || cropping.processing || painting.processing || cleanup.processing || removing || sheetStopping || !vehicleValid || Object.values(costQuotes).some(q => q.busy)" class="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" @click="save">{{ editing.processing ? 'Salvataggio…' : 'Salva scheda prodotto' }}</button><button type="button" :disabled="sheetStopping" class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50" @click="interruptSheet">{{ sheetStopping ? 'Interruzione in corso…' : 'Interrompi elaborazioni' }}</button><a :href="selected.source_url" class="text-sm text-blue-600 underline" rel="noreferrer">Verifica sul sito originale</a></div>
+            <p v-if="chromeImportCompleted === selected.id" role="status" class="text-sm font-medium text-emerald-500">Importazione completata · {{ selected.title }}</p>
             <p class="text-xs text-muted-foreground">Salva scheda prodotto conserva titolo, descrizione, compatibilità, link e varianti. Le azioni sulle foto si salvano subito.</p>
             <p v-if="catalogEdit && yearRangeChanged" role="alert" class="rounded-lg border border-amber-500 bg-amber-500/10 p-3 text-sm text-amber-300">Range anni modificato: {{ yearRangeChanged.year_from }}–{{ yearRangeChanged.year_to }}.</p>
             <p v-if="editing.recentlySuccessful" role="status" class="text-sm text-emerald-500">Scheda prodotto salvata.</p>
@@ -738,6 +762,9 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
                 <p class="mt-3 whitespace-pre-line">{{ selected.metadata.description_source.text }}</p>
                 <dl class="mt-3 grid gap-2 sm:grid-cols-2"><div v-for="(spec, i) in selected.metadata.description_source.specifications" :key="i"><dt class="font-medium">{{ spec.name }}</dt><dd>{{ spec.value }}</dd></div></dl>
             </details>
+            <section v-if="selected.metadata.product_brand" class="rounded-lg border p-4 text-sm">
+                {{ productCategories?.[selected.metadata.category ?? 'screen'] ?? catalogCategory }} · {{ selected.metadata.product_brand }} {{ selected.metadata.product_model }}
+            </section>
             <section class="space-y-3 rounded-lg border p-4">
                 <h3 class="font-semibold">Auto compatibili · TRASFORMA</h3>
                 <VehicleCompatibilityEditor :key="selected.id" v-model="editing.vehicles" @valid="vehicleValid = $event" :disabled="editing.processing || sheetStopping" />
@@ -807,9 +834,10 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
             <p v-if="selected.images.some(image => image.local_only)" class="text-sm text-amber-700">Gli originali restano nella bozza. Le copie per l’export vengono preparate in storage/app/public/autogenesi/catalog/: trasferisci anche questa cartella su Aruba con FileZilla.</p>
             <form class="space-y-4" @submit.prevent="save">
                 <label class="block text-sm font-medium">Titolo<input v-model="editing.title" required class="mt-1 w-full rounded-md border bg-background px-3 py-2" /></label>
-                <div class="space-y-1"><div class="flex flex-wrap items-center gap-3"><p class="text-sm font-medium">Descrizione</p><button v-if="local" type="button" :disabled="recreating.processing || editing.processing || !selected.source_url || reimporting.processing" class="rounded border border-sky-400/50 bg-sky-400/10 px-3 py-2 text-sm disabled:opacity-50" @click="recreateDescription">{{ recreating.processing ? 'Lettura e generazione in corso…' : 'Ricrea descrizione da link prodotto' }}</button></div><p v-for="(error, key) in recreating.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p><p v-if="descriptionMessage" role="status" class="text-sm text-emerald-500">{{ descriptionMessage }}</p><details v-if="selected.metadata.description_notes?.length" class="text-sm"><summary class="cursor-pointer text-amber-500">Dati da verificare</summary><ul class="list-disc pl-5"><li v-for="note in selected.metadata.description_notes" :key="note">{{ note }}</li></ul></details><DescriptionEditor :key="`${selected.id}-${descriptionRevision}-${selected.body_html}`" v-model="editing.body_html" label="Descrizione prodotto" /></div>
-                <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Variante dichiarata</th><th class="p-2">SKU interno</th><th class="p-2">Costo fornitore EUR</th><th class="p-2">Prezzo di vendita EUR</th><th class="p-2">Azione</th></tr></thead><tbody><tr v-for="{ v, i } in variantRows" :key="v.sku" class="border-t"><td class="p-2"><input v-if="editing.variants[i]" v-model="editing.variants[i].label" type="text" required maxlength="500" class="w-72 rounded border bg-background px-2 py-1" /><p class="mt-1 text-xs text-red-600">{{ editing.errors[`variants.${i}.label`] }}</p></td><td class="p-2 text-xs">{{ v.sku }}</td><td class="p-2"><input v-if="editing.variants[i]" v-model="editing.variants[i].supplier_price" @input="recalculateCost(v.sku, $event)" :required="!catalogEdit" type="number" min="0.01" max="999999" step="0.01" aria-label="Costo fornitore EUR" class="w-36 rounded border bg-background px-2 py-1" /><p class="mt-1 text-xs text-red-600">{{ editing.errors[`variants.${i}.supplier_price`] }}</p><p v-if="v.manual" class="text-xs text-muted-foreground">Inserito manualmente</p><p v-if="costQuotes[v.sku]?.busy" class="mt-1 text-xs text-muted-foreground">Ricalcolo prezzo…</p><p v-if="costQuotes[v.sku]?.error" class="mt-1 text-xs text-red-600">{{ costQuotes[v.sku].error }}</p><p v-if="costQuotes[v.sku]?.markup" class="mt-1 text-xs text-muted-foreground">Ricarico {{ money(costQuotes[v.sku].markup!) }} · Stima dogana {{ money(costQuotes[v.sku].customs_estimate!) }}</p><p v-if="v.pricing && Number(editing.variants[i]?.supplier_price) === Number(v.supplier_price)" class="mt-1 text-xs text-muted-foreground">Ricarico {{ money(v.pricing.markup) }} · Stima dogana {{ money(v.pricing.customs_estimate) }}</p></td><td class="p-2"><input v-if="editing.variants[i]" v-model="editing.variants[i].selling_price" @blur="sortVariant(v.sku)" type="number" :min="catalogEdit ? 0.01 : 1" :step="catalogEdit ? 0.01 : 1" placeholder="Da impostare" class="w-36 rounded border bg-background px-2 py-1" /></td><td class="p-2"><button v-if="local" type="button" :disabled="recreatingVariants || addingVariant.processing || removingVariant.processing || editing.processing || selected.variants.length < 2" :title="selected.variants.length < 2 ? 'Deve rimanere almeno una variante' : 'Elimina questa variante'" class="whitespace-nowrap rounded border border-red-200 px-2 py-1 text-xs text-red-600 disabled:opacity-50" @click="deleteVariant(v.sku)">{{ removingVariant.processing && removingVariant.sku === v.sku ? 'Eliminazione…' : 'Elimina variante' }}</button></td></tr></tbody></table></div>
-                <p v-if="!catalogEdit || catalogRadio" class="text-xs text-muted-foreground">Modificando il costo, la formula aggiorna automaticamente il prezzo di vendita: ricarico, dogana secondo la regola attiva e arrotondamento in eccesso. Premi Salva per conservare le modifiche. Puoi poi modificare manualmente la vendita.</p>
+                <div class="space-y-1"><div class="flex flex-wrap items-center gap-3"><p class="text-sm font-medium">Descrizione</p><button v-if="local && radioPricing" type="button" :disabled="recreating.processing || editing.processing || !selected.source_url || reimporting.processing" class="rounded border border-sky-400/50 bg-sky-400/10 px-3 py-2 text-sm disabled:opacity-50" @click="recreateDescription">{{ recreating.processing ? 'Lettura e generazione in corso…' : 'Ricrea descrizione da link prodotto' }}</button></div><p v-for="(error, key) in recreating.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p><p v-if="descriptionMessage" role="status" class="text-sm text-emerald-500">{{ descriptionMessage }}</p><details v-if="selected.metadata.description_notes?.length" class="text-sm"><summary class="cursor-pointer text-amber-500">Dati da verificare</summary><ul class="list-disc pl-5"><li v-for="note in selected.metadata.description_notes" :key="note">{{ note }}</li></ul></details><DescriptionEditor :key="`${selected.id}-${descriptionRevision}-${selected.body_html}`" v-model="editing.body_html" label="Descrizione prodotto" /></div>
+                <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Variante dichiarata</th><th class="p-2">SKU interno</th><th class="p-2">Costo fornitore EUR</th><th class="p-2">Prezzo di vendita EUR</th><th class="p-2">Azione</th></tr></thead><tbody><tr v-for="{ v, i } in variantRows" :key="v.sku" class="border-t"><td class="p-2"><input v-if="editing.variants[i]" v-model="editing.variants[i].label" type="text" required maxlength="500" class="w-72 rounded border bg-background px-2 py-1" /><p class="mt-1 text-xs text-red-600">{{ editing.errors[`variants.${i}.label`] }}</p></td><td class="p-2 text-xs">{{ v.sku }}</td><td class="p-2"><input v-if="editing.variants[i]" v-model="editing.variants[i].supplier_price" @input="recalculateCost(v.sku, $event)" :required="!catalogEdit" type="number" min="0.01" max="999999" step="0.01" aria-label="Costo fornitore EUR" class="w-36 rounded border bg-background px-2 py-1" /><p class="mt-1 text-xs text-red-600">{{ editing.errors[`variants.${i}.supplier_price`] }}</p><p v-if="v.manual" class="text-xs text-muted-foreground">Inserito manualmente</p><p v-if="costQuotes[v.sku]?.busy" class="mt-1 text-xs text-muted-foreground">Ricalcolo prezzo…</p><p v-if="costQuotes[v.sku]?.error" class="mt-1 text-xs text-red-600">{{ costQuotes[v.sku].error }}</p><p v-if="costQuotes[v.sku]?.markup" class="mt-1 text-xs text-muted-foreground">Ricarico {{ money(costQuotes[v.sku].markup!) }} · Stima dogana {{ money(costQuotes[v.sku].customs_estimate!) }}</p><p v-if="v.pricing && Number(editing.variants[i]?.supplier_price) === Number(v.supplier_price)" class="mt-1 text-xs text-muted-foreground">Ricarico {{ money(v.pricing.markup) }} · Stima dogana {{ money(v.pricing.customs_estimate) }}</p></td><td class="p-2"><input v-if="editing.variants[i]" v-model="editing.variants[i].selling_price" @blur="sortVariant(v.sku)" type="number" :min="catalogEdit || !radioPricing ? 0.01 : 1" :step="catalogEdit || !radioPricing ? 0.01 : 1" placeholder="Da impostare" class="w-36 rounded border bg-background px-2 py-1" /></td><td class="p-2"><button v-if="local" type="button" :disabled="recreatingVariants || addingVariant.processing || removingVariant.processing || editing.processing || selected.variants.length < 2" :title="selected.variants.length < 2 ? 'Deve rimanere almeno una variante' : 'Elimina questa variante'" class="whitespace-nowrap rounded border border-red-200 px-2 py-1 text-xs text-red-600 disabled:opacity-50" @click="deleteVariant(v.sku)">{{ removingVariant.processing && removingVariant.sku === v.sku ? 'Eliminazione…' : 'Elimina variante' }}</button></td></tr></tbody></table></div>
+                <p v-if="radioPricing" class="text-xs text-muted-foreground">Modificando il costo, la formula aggiorna automaticamente il prezzo di vendita: ricarico, dogana secondo la regola attiva e arrotondamento in eccesso. Premi Salva per conservare le modifiche. Puoi poi modificare manualmente la vendita.</p>
+                <p v-else-if="!catalogEdit" class="text-xs text-muted-foreground">Imposta il prezzo di vendita di ogni variante prima di trasferire o esportare il prodotto.</p>
                 <button v-if="local" type="button" :disabled="recreatingVariants || addingVariant.processing || editing.processing || removingVariant.processing" class="rounded border px-4 py-2 text-sm font-medium disabled:opacity-50" @click="showAddVariant = !showAddVariant">{{ showAddVariant ? 'Chiudi nuova variante' : '+ Aggiungi variante' }}</button>
                 <a v-if="local && catalogEdit" :href="`/imported-products/${selected.id}/variant-matcher`" class="ml-3 inline-block rounded border border-amber-400 bg-amber-400/15 px-4 py-2 text-sm font-medium text-amber-700 dark:text-amber-200">Apri scheda varianti</a>
                 <button type="button" :disabled="recreatingVariants || editing.processing || addingVariant.processing || removingVariant.processing || (local && (!vehicleValid || Object.values(costQuotes).some(q => q.busy)))" class="ml-3 rounded border border-emerald-500/50 bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-700 dark:text-emerald-300 disabled:opacity-50" @click="exportProduct">Export · Shopify</button>
@@ -824,7 +852,7 @@ watch(() => props.products, products => { if (props.catalogEdit && products[0]) 
                         <label class="text-sm">Prezzo fornitore EUR<input v-model="addingVariant.supplier_price" type="number" min="0.01" max="999999" step="0.01" class="mt-1 w-full rounded border bg-background px-3 py-2" :disabled="addingVariant.processing" /></label>
                         <label class="text-sm">Prezzo vendita EUR (facoltativo)<input v-model="addingVariant.selling_price" type="number" min="1" max="999999" step="1" placeholder="Calcolato automaticamente" class="mt-1 w-full rounded border bg-background px-3 py-2" :disabled="addingVariant.processing" /></label>
                     </div>
-                    <p v-if="!catalogEdit || catalogRadio" class="text-xs text-muted-foreground">SKU automatico. Lascia vuoto il prezzo di vendita per applicare ricarico e stima doganale. La variante sarà ordinata per prezzo e inclusa nell’export.</p>
+                    <p v-if="radioPricing" class="text-xs text-muted-foreground">SKU automatico. Lascia vuoto il prezzo di vendita per applicare ricarico e stima doganale. La variante sarà ordinata per prezzo e inclusa nell’export.</p>
                     <p v-for="(error, key) in addingVariant.errors" :key="key" role="alert" class="text-sm text-red-600">{{ error }}</p>
                     <button type="button" :disabled="recreatingVariants || addingVariant.processing || editing.processing || removingVariant.processing" class="rounded bg-foreground px-4 py-2 text-sm text-background disabled:opacity-50" @click="addVariant">{{ addingVariant.processing ? 'Aggiunta…' : (catalogEdit ? 'Aggiungi variante al prodotto' : 'Aggiungi variante alla bozza') }}</button>
                 </section>

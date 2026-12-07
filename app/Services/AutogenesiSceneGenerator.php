@@ -67,7 +67,7 @@ class AutogenesiSceneGenerator
     {
         $response = Http::withToken(config('services.openai.api_key'))->acceptJson()->connectTimeout(15)->timeout(240)
             ->post('https://api.openai.com/v1/images/generations', [
-                'model' => config('services.openai.image_model', 'gpt-image-1-mini'), 'prompt' => $prompt,
+                'model' => config('services.openai.image_model', 'gpt-image-2.6-sunburst'), 'prompt' => $prompt,
                 'size' => '1024x1024', 'quality' => 'high', 'output_format' => 'png',
                 'background' => $transparent ? 'transparent' : 'opaque', 'n' => 1,
             ])->throw()->json();

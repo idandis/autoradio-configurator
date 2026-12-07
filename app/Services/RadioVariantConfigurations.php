@@ -11,8 +11,10 @@ class RadioVariantConfigurations
     private const MODELS = [
         'QS1' => [8, 3, 32], 'QS2' => [8, 4, 32], 'QS4' => [8, 4, 32],
         'QS6' => [8, 6, 64], 'QS8' => [8, 8, 128],
+        'S5' => [8, 4, 64], 'S7' => [8, 6, 128],
         'T1' => [4, 1, 32], 'T2CP' => [4, 2, 32], 'T3CP' => [4, 2, 64], 'T0' => [null, 1, 16],
         'P1' => [4, 1, 32], 'P2CP' => [4, 2, 32], 'P3CP' => [4, 2, 64], 'P1L' => [null, 1, 16],
+        'P4CP' => [4, 4, 64], 'W1' => [8, 2, 32], 'W5' => [8, 4, 64], 'W7' => [8, 6, 128],
     ];
     private const SINOSMART_MODELS = [
         'SH422' => [4, 2, 32], 'SH842' => [8, 4, 32], 'SH844' => [8, 4, 64],
@@ -28,7 +30,7 @@ class RadioVariantConfigurations
 
     public function code(string $label): ?string
     {
-        preg_match_all('/(?<![A-Z0-9])(?:SH[\s_-]?(?:422|842|844|888|886)|G20[\s_-]?[CDEF]|T3L(?:[\s_-]+PLUS)?|TS18|T10|T6C|K3|Q?S[12468]|T[01]|T[23]CP|P1L?|P[23]CP)(?![A-Z0-9])/i', $label, $m);
+        preg_match_all('/(?<![A-Z0-9])(?:SH[\s_-]?(?:422|842|844|888|886)|G20[\s_-]?[CDEF]|T3L(?:[\s_-]+PLUS)?|TS18|T10|T6C|K3|Q?S[12468]|S[57]|T[01]|T[23]CP|P1L?|P[234]CP|W[157])(?![A-Z0-9])/i', $label, $m);
         $codes = array_values(array_unique(array_map(function ($code) {
             $code = strtoupper($code);
             if (preg_match('/^S[12468]$/', $code)) return 'Q'.$code;

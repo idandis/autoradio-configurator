@@ -11,6 +11,14 @@ class ConfiguratorProduct extends Model
 {
     use HasFactory;
 
+    public const CATALOG_TYPES = [
+        'screen' => 'Radio AM/FM',
+        'camera' => 'Cámara',
+        'speaker' => 'Altavoces',
+        'accessory' => 'Accesorios',
+        'amplifier' => 'AMPLIFICADORES',
+    ];
+
     protected $fillable = [
         'handle',
         'category',

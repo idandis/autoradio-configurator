@@ -52,11 +52,14 @@ class AutogenesiCatalogImport
         try {
             $result = DB::transaction(function () use ($draft, $local, $public, &$written) {
                 $source = AutogenesiProduct::lockForUpdate()->findOrFail($draft->id);
+                $vehicleRequired = $source->category() === 'screen' || $source->year_from !== null;
+                $vehicleRule = $vehicleRequired ? 'required' : 'nullable';
                 Validator::make($source->toArray(), ['source_id' => 'required|regex:/^\d+$/', 'title' => 'required|string|max:255',
-                    'body_html' => 'required|string', 'brand' => 'required|string', 'model' => 'required|string',
-                    'year_from' => 'required|integer', 'year_to' => 'required|integer|gte:year_from', 'variants' => 'required|array|min:1',
+                    'body_html' => 'required|string', 'brand' => $vehicleRule.'|string', 'model' => $vehicleRule.'|string',
+                    'year_from' => $vehicleRule.'|integer', 'year_to' => $vehicleRule.'|integer|gte:year_from', 'variants' => 'required|array|min:1',
                     'variants.*.sku' => 'required|string|distinct', 'variants.*.label' => 'required|string|max:255',
-                    'variants.*.selling_price' => 'required|numeric|gt:0|max:999999', 'images' => 'required|array|min:1'])->validate();
+                    'variants.*.selling_price' => 'required|numeric|gt:0|max:999999', 'images' => 'required|array|min:1'],
+                    ['variants.*.selling_price.required' => 'Imposta il prezzo di vendita di ogni variante prima di trasferire il prodotto.'])->validate();
                 $product = ConfiguratorProduct::where('handle', $source->handle)->lockForUpdate()->first();
                 if ($product && ($product->meta['autogenesi']['source_id'] ?? null) !== $source->source_id) {
                     throw new RuntimeException('Questo handle appartiene a un altro prodotto: importazione interrotta.');
@@ -98,7 +101,7 @@ class AutogenesiCatalogImport
                 unset($image);
                 $row = app(AutogenesiTemplateExport::class)->rows($source)[0];
                 $vehicleFields = app(AutogenesiVehicleTransform::class)->fromFields($source->brand, $source->model);
-                $meta = array_replace($product->meta ?? [], ['imported_at' => now()->toIso8601String(), 'type' => 'Radio AM/FM', 'din' => $row[AutogenesiTemplateExport::DIN],
+                $meta = array_replace($product->meta ?? [], ['imported_at' => now()->toIso8601String(), 'type' => $row['Type'], 'product_brand' => $source->metadata['product_brand'] ?? null, 'product_model' => $source->metadata['product_model'] ?? null, 'din' => $row[AutogenesiTemplateExport::DIN],
                     'vehicle_compatibilities' => $source->metadata['vehicle_compatibilities'] ?? [],
                     'gallery_images' => array_values(array_unique($gallery)), 'original_dashboard_images' => $dashboard,
                     'autogenesi' => ['source_id' => $source->source_id, 'source_url' => $source->source_url, 'additional_source_urls' => $source->metadata['additional_source_urls'] ?? [], 'draft_id' => $source->id, 'imported_at' => now()->toIso8601String()]]);
@@ -108,7 +111,7 @@ class AutogenesiCatalogImport
                 if ($product->exists && $product->body_html !== $source->body_html) {
                     $product->fill(['body_html_it' => null, 'body_html_en' => null]);
                 }
-                $product->fill(['handle' => $source->handle, 'category' => 'screen', 'subtype' => null, 'title' => $source->title,
+                $product->fill(['handle' => $source->handle, 'category' => $source->category(), 'subtype' => null, 'title' => $source->title,
                     'body_html' => $source->body_html, 'brand' => $vehicleFields['brand'], 'model' => $vehicleFields['model'],
                     'year_from' => $source->year_from, 'year_to' => $source->year_to, 'option_name' => 'Versión',
                     'price_min' => min(array_column($source->variants, 'selling_price')), 'image_url' => $gallery[0], 'meta' => $meta])->save();
