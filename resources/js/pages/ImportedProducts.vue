@@ -56,11 +56,14 @@ const props = defineProps<{
 
 const exportDate = ref(props.filters.date || props.importDates?.[0] || '');
 const newProductOpen = ref(false);
-const newProductForm = useForm({ source_url: '', brand: '', model: '', year_from: '', year_to: '' });
+const newProductForm = useForm({ source_url: '', category: 'screen', product_brand: '', product_model: '', brand: '', model: '', year_from: '', year_to: '' });
 const createProduct = () => {
     if (newProductForm.processing) return;
     newProductForm.clearErrors();
-    newProductForm.post('/imported-products/new-from-aliexpress', { onError: () => { newProductOpen.value = true; } });
+    newProductForm.transform(data => data.category === 'screen'
+        ? data
+        : { ...data, brand: '', model: '', year_from: '', year_to: '' },
+    ).post('/imported-products/new-from-aliexpress', { onError: () => { newProductOpen.value = true; } });
 };
 const openSupplier = (url: string) => { window.open(url, '_blank', 'noopener,noreferrer'); };
 const filters = reactive({
@@ -281,7 +284,23 @@ const formatVehicle = (product: (typeof props.products.data)[number]) => {
                     <input id="new-product-url" v-model.trim="newProductForm.source_url" type="url" required placeholder="https://es.aliexpress.com/item/123456789.html" class="w-full rounded-lg border border-sidebar-border/70 bg-background px-3 py-2 text-sm" />
                     <p v-if="newProductForm.errors.source_url" class="text-sm text-red-500">{{ newProductForm.errors.source_url }}</p>
                 </div>
-                <div class="grid grid-cols-2 gap-3">
+                <label class="grid gap-1 text-sm">Categoria
+                    <select v-model="newProductForm.category" class="rounded-lg border border-sidebar-border/70 bg-background px-3 py-2">
+                        <option v-for="(label, category) in productCategories" :key="category" :value="category">{{ label }}</option>
+                    </select>
+                    <span v-if="newProductForm.errors.category" class="text-red-500">{{ newProductForm.errors.category }}</span>
+                </label>
+                <div v-if="newProductForm.category !== 'screen'" class="grid grid-cols-2 gap-3">
+                    <label class="grid gap-1 text-sm">Marca prodotto
+                        <input v-model.trim="newProductForm.product_brand" required maxlength="80" class="rounded-lg border border-sidebar-border/70 bg-background px-3 py-2" />
+                        <span v-if="newProductForm.errors.product_brand" class="text-red-500">{{ newProductForm.errors.product_brand }}</span>
+                    </label>
+                    <label class="grid gap-1 text-sm">Modello prodotto
+                        <input v-model.trim="newProductForm.product_model" required maxlength="120" class="rounded-lg border border-sidebar-border/70 bg-background px-3 py-2" />
+                        <span v-if="newProductForm.errors.product_model" class="text-red-500">{{ newProductForm.errors.product_model }}</span>
+                    </label>
+                </div>
+                <div v-else class="grid grid-cols-2 gap-3">
                     <p class="col-span-2 text-sm text-muted-foreground">Se il veicolo non viene riconosciuto, compila tutti i campi seguenti e riprova.</p>
                     <label v-for="field in (['brand', 'model', 'year_from', 'year_to'] as const)" :key="field" class="space-y-1 text-sm">
                         <span>{{ { brand: 'Marca', model: 'Modello', year_from: 'Dal', year_to: 'Al' }[field] }}</span>

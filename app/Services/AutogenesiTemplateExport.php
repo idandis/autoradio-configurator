@@ -203,6 +203,7 @@ class AutogenesiTemplateExport
         $analysis = [];
         $notes = [];
         $fileLinks = [];
+        $fileProducts = [];
         foreach ($drafts as $p) {
             if (mb_strlen($p->body_html) > 32767) {
                 throw new \RuntimeException('Descrizione troppo lunga per Excel: '.$p->title);
@@ -212,9 +213,10 @@ class AutogenesiTemplateExport
             array_push($rows, ...$export['rows']);
             foreach ($export['files'] as $name => $url) {
                 if (isset($fileLinks[$name]) && $fileLinks[$name] !== $url && ! preg_match('/^[a-f0-9]{64}\.(?:jpg|jpeg|png|webp)$/i', $name)) {
-                    throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify: '.$name.'. Rinomina una delle foto.');
+                    throw self::dashboardNameConflict($name, [...array_keys($fileProducts[$name]), $p->title]);
                 }
                 $fileLinks[$name] ??= $url;
+                $fileProducts[$name][$p->title] = true;
             }
             foreach ($this->analysis($p) as $item) {
                 $item['Origine / regola'] = preg_replace_callback('/Products!([A-Z]+)(\d+)/', fn ($m) => 'Products!'.$m[1].((int) $m[2] + $offset), $item['Origine / regola']);
@@ -252,15 +254,17 @@ class AutogenesiTemplateExport
                 if ($name !== '') $images[$name] = $url;
             }
         }
+        $fileProducts = [];
         foreach ($rows as $row) {
             foreach ($this->dashboardReferences($row[self::DASHBOARD] ?? '') as $reference) {
+                $fileProducts[$reference][] = $row['Title'] ?? '';
                 if ($reference && ! str_starts_with($reference, 'gid://shopify/') && isset($images[$reference])) {
-                    $this->addFile($files, $reference, $images[$reference]);
+                    $this->addFile($files, $reference, $images[$reference], $fileProducts[$reference]);
                 }
             }
         }
         foreach ($fileLinks as $name => $url) {
-            if ($name && $url) $this->addFile($files, $name, $url);
+            if ($name && $url) $this->addFile($files, $name, $url, $fileProducts[$name] ?? []);
         }
         if ($files) {
             $sheet = new Worksheet($book, 'Files');
@@ -393,7 +397,7 @@ class AutogenesiTemplateExport
                 $public = Storage::disk('public');
                 if ($targetRelative !== $sourceRelative) {
                     if ($public->exists($targetRelative) && hash_file('sha256', $public->path($targetRelative)) !== $image['sha256']) {
-                        throw new \RuntimeException('Esiste già una foto diversa con il nome Shopify '.$name.'. Rinomina la foto selezionata.');
+                        throw self::dashboardNameConflict($name, [$p->title]);
                     }
                     if (! $public->exists($targetRelative) && ! $public->copy($sourceRelative, $targetRelative)) {
                         throw new \RuntimeException('Impossibile preparare la foto Shopify '.$name.'.');
@@ -403,7 +407,7 @@ class AutogenesiTemplateExport
             }
             if ($url === '') continue;
             if (isset($fileLinks[$name]) && $fileLinks[$name] !== $url) {
-                throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify: '.$name.'. Rinomina una delle foto.');
+                throw self::dashboardNameConflict($name, [$p->title]);
             }
             $references[] = $name;
             $fileLinks[$name] = $url;
@@ -421,11 +425,19 @@ class AutogenesiTemplateExport
         return array_values(array_filter(array_map('trim', preg_split('/\s*[,;\n]\s*/', $value) ?: [])));
     }
 
-    private function addFile(array &$files, string $name, string $url): void
+    public static function dashboardNameConflict(string $name, array $titles): \RuntimeException
+    {
+        $titles = array_unique(array_filter($titles));
+        $products = $titles ? ' Prodotti coinvolti: «'.implode('», «', $titles).'».' : '';
+
+        return new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify: '.$name.'.'.$products.' Rinomina una delle foto.');
+    }
+
+    private function addFile(array &$files, string $name, string $url, array $titles): void
     {
         $name = basename(str_replace('\\', '/', $name));
         if (isset($files[$name]) && $files[$name]['Link'] !== $url && ! preg_match('/^[a-f0-9]{64}\.(?:jpg|jpeg|png|webp)$/i', $name)) {
-            throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify: '.$name.'. Rinomina una delle foto.');
+            throw self::dashboardNameConflict($name, $titles);
         }
         $files[$name] ??= ['File Name' => $name, 'Command' => 'REPLACE', 'Link' => $url];
     }

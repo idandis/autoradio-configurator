@@ -729,7 +729,11 @@ class AutogenesiController extends Controller
         $disk->makeDirectory('autogenesi/exports/catalogo');
         $name = 'autogenesi-catalogo-bozze-'.now('Europe/Rome')->format('Y-m-d').'.xlsx';
         $path = $disk->path('autogenesi/exports/catalogo/'.$name);
-        $exporter->writeMany($drafts, $path);
+        try {
+            $exporter->writeMany($drafts, $path);
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['export' => $e->getMessage()]);
+        }
 
         return response()->download($path, $name);
     }

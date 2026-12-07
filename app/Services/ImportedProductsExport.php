@@ -69,6 +69,7 @@ class ImportedProductsExport
         $rows = [];
         $analysis = [];
         $fileLinks = [];
+        $fileProducts = [];
         foreach ($products as $p) {
             $html = $p->body_html ?? '';
             if (mb_strlen($html) > 32767) $html = preg_replace('~(</(?:p|li|ul|ol|div|h[1-6])>)\s+(?=<)~iu', '$1', trim($html));
@@ -92,9 +93,10 @@ class ImportedProductsExport
                     $fileUrl = $this->imageUrl($url);
                     if ($fileUrl) {
                         if (isset($fileLinks[$ref]) && $fileLinks[$ref] !== $fileUrl) {
-                            throw new \RuntimeException('Due foto cruscotto diverse hanno lo stesso nome Shopify '.$ref.'.');
+                            throw AutogenesiTemplateExport::dashboardNameConflict($ref, [...array_keys($fileProducts[$ref]), $p->title]);
                         }
                         $fileLinks[$ref] = $fileUrl;
+                        $fileProducts[$ref][$p->title] = true;
                     }
                 }
                 if ($ref && ($isShopifyGid || isset($fileLinks[$ref]))) $references[] = $ref;

@@ -18,7 +18,12 @@ class ImportedProductsController extends Controller
     public function createFromAliExpress(Request $request): RedirectResponse
     {
         abort_unless(app()->environment('local'), 403);
+        $category = $request->input('category', 'screen');
+        $radio = $category === 'screen';
         $data = $request->validate([
+            'category' => ['sometimes', Rule::in(array_keys(ConfiguratorProduct::CATALOG_TYPES))],
+            'product_brand' => [$radio ? 'exclude' : 'required', 'string', 'max:80'],
+            'product_model' => [$radio ? 'exclude' : 'required', 'string', 'max:120'],
             'source_url' => ['required', 'url', 'max:2048'],
             'brand' => ['nullable', 'required_with:model,year_from,year_to', 'string', 'max:100'],
             'model' => ['nullable', 'required_with:brand,year_from,year_to', 'string', 'max:100'],
@@ -37,7 +42,18 @@ class ImportedProductsController extends Controller
                 ->orWhere('meta->source_url', $url)
                 ->orWhere('meta->autogenesi->source_id', $id)
                 ->first();
+            if ($product && !$radio && $product->category !== $category) {
+                throw new \RuntimeException('Il prodotto è già presente in un’altra categoria.');
+            }
             if (!$product) {
+                if (!$radio) {
+                    $draft = app(\App\Services\AutogenesiApiImport::class)->importUrl($request->user()->id, $url, [
+                        'category' => $category, 'product_brand' => $data['product_brand'], 'product_model' => $data['product_model'],
+                    ]);
+
+                    return redirect()->route('autogenesi.index', ['draft' => $draft->id])
+                        ->with('chrome_import_completed', $draft->id);
+                }
                 $vehicle = isset($data['brand']) ? array_intersect_key($data, array_flip(['brand', 'model', 'year_from', 'year_to'])) : null;
                 $draft = $vehicle
                     ? app(\App\Services\AutogenesiApiImport::class)->importUrl($request->user()->id, $url, $vehicle)

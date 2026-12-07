@@ -18,16 +18,24 @@ class AutogenesiApiImport
         $url = app(AutogenesiSearch::class)->sourceUrl($url);
         if (!$url) throw new RuntimeException('Inserisci un link prodotto AliExpress valido.');
         $id = AutogenesiSource::id($url);
-        if ($existing = AutogenesiProduct::where('source_id', $id)->first()) return $existing;
+        $category = $vehicle['category'] ?? 'screen';
+        $radio = $category === 'screen';
+        if ($existing = AutogenesiProduct::where('source_id', $id)->first()) {
+            if ($existing->category() !== $category) throw new RuntimeException('Il prodotto è già in bozza in un’altra categoria.');
+
+            return $existing;
+        }
 
         $control = app(AutogenesiRunControl::class);
         $control->activate();
         $run = $control->state()['run_id'];
         $product = app(AutogenesiAliExpressApi::class)->product($user, $id);
-        $vehicle ??= app(AutogenesiProductVehicle::class)->infer($product);
-        if (!$this->headUnit($product, $vehicle)) throw new RuntimeException('Il link non contiene un’autoradio specifica per il veicolo rilevato.');
-        $variants = $this->variants($product);
-        if (!$variants) throw new RuntimeException('Nessuna variante radio con prezzo EUR disponibile dal link.');
+        if ($radio) {
+            $vehicle ??= app(AutogenesiProductVehicle::class)->infer($product);
+            if (!$this->headUnit($product, $vehicle)) throw new RuntimeException('Il link non contiene un’autoradio specifica per il veicolo rilevato.');
+        }
+        $variants = $this->variants($product, $radio);
+        if (!$variants) throw new RuntimeException('Nessuna variante con prezzo EUR disponibile dal link.');
         usort($variants, fn ($a, $b) => ($b['eu'] <=> $a['eu']) ?: ($a['supplier_price'] <=> $b['supplier_price']));
         $dir = Storage::disk('local')->path('autogenesi/captures/api-'.Str::uuid());
         File::ensureDirectoryExists($dir, 0700);
@@ -156,7 +164,7 @@ class AutogenesiApiImport
         return (bool) array_filter($years[0], fn ($y) => $y >= $vehicle['year_from'] && $y <= $vehicle['year_to']);
     }
 
-    public function variants(array $product): array
+    public function variants(array $product, bool $radio = true): array
     {
         $items = data_get($product, 'ae_item_sku_info_dtos.ae_item_sku_info_d_t_o', []);
         if (isset($items['sku_id'])) $items = [$items];
@@ -178,8 +186,9 @@ class AutogenesiApiImport
                 if ((string) ($prop['sku_property_id'] ?? '') === '200007763') $eu = $this->eu($value);
             }
             $label = implode(' · ', $labels) ?: trim($v['sku_attr'] ?? '');
-            if (!$label || strlen($label) > 500 || str_contains($label.' '.($v['sku_attr'] ?? ''), '360')) continue;
-            if (preg_match('/\b(?:frame only|only frame|solo marco|marco solo|accessories only|solo accesorios|cable only|camera only|only camera|solo camara|harness only|universal)\b/', $this->norm($label))) continue;
+            if (!$label && !$radio && count($items) === 1) $label = 'Versión única';
+            if (!$label || strlen($label) > 500 || ($radio && str_contains($label.' '.($v['sku_attr'] ?? ''), '360'))) continue;
+            if ($radio && preg_match('/\b(?:frame only|only frame|solo marco|marco solo|accessories only|solo accesorios|cable only|camera only|only camera|solo camara|harness only|universal)\b/', $this->norm($label))) continue;
             $out[] = ['label' => $label, 'supplier_price' => (float) $price, 'currency' => 'EUR', 'options' => $options,
                 'observed_at' => now()->toIso8601String(), 'eu' => $eu, 'source_sku_id' => (string) ($v['sku_id'] ?? '')];
         }

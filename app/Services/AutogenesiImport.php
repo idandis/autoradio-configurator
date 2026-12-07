@@ -151,7 +151,9 @@ class AutogenesiImport
             if (count($images) < 3) {
                 throw new RuntimeException('Servono almeno tre immagini distinte.');
             }
-            $data['variants'] = array_values(array_filter($data['variants'], fn ($v) => ! str_contains($v['label'].' '.json_encode($v['options'] ?? []), '360')));
+            if ($radio) {
+                $data['variants'] = array_values(array_filter($data['variants'], fn ($v) => ! str_contains($v['label'].' '.json_encode($v['options'] ?? []), '360')));
+            }
             if (! $data['variants']) {
                 throw new RuntimeException('Nessuna variante senza 360 disponibile.');
             }

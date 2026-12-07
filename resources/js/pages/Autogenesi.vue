@@ -714,6 +714,7 @@ watch(() => [props.openDraftId, props.chromeImportCompleted], () => {
             <button :disabled="importing.processing" class="rounded-lg px-5 py-3 text-sm font-semibold transition-colors disabled:opacity-50" :class="readyToImport ? 'bg-emerald-600 text-white shadow ring-2 ring-emerald-500/40 ring-offset-2 ring-offset-background hover:bg-emerald-700' : 'bg-foreground text-background'">{{ importing.processing ? 'Raccolta varianti e immagini in corso…' : 'Importa come bozza' }}</button>
         </form>
         </details>
+        <p v-if="errors?.export" role="alert" class="text-sm text-red-600">{{ errors.export }}</p>
         <h2 id="autogenesi-drafts" class="scroll-mt-6 text-lg font-semibold">Prodotti in bozza · {{ products.length }}</h2>
         <div class="overflow-x-auto rounded-xl border">
             <table class="w-full text-left text-sm">
@@ -841,7 +842,7 @@ watch(() => [props.openDraftId, props.chromeImportCompleted], () => {
                 <button v-if="local" type="button" :disabled="recreatingVariants || addingVariant.processing || editing.processing || removingVariant.processing" class="rounded border px-4 py-2 text-sm font-medium disabled:opacity-50" @click="showAddVariant = !showAddVariant">{{ showAddVariant ? 'Chiudi nuova variante' : '+ Aggiungi variante' }}</button>
                 <a v-if="local && catalogEdit" :href="`/imported-products/${selected.id}/variant-matcher`" class="ml-3 inline-block rounded border border-amber-400 bg-amber-400/15 px-4 py-2 text-sm font-medium text-amber-700 dark:text-amber-200">Apri scheda varianti</a>
                 <button type="button" :disabled="recreatingVariants || editing.processing || addingVariant.processing || removingVariant.processing || (local && (!vehicleValid || Object.values(costQuotes).some(q => q.busy)))" class="ml-3 rounded border border-emerald-500/50 bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-700 dark:text-emerald-300 disabled:opacity-50" @click="exportProduct">Export · Shopify</button>
-                <p v-if="errors?.export" role="alert" class="text-sm text-red-600">{{ errors.export }}</p>
+                <p v-if="catalogEdit && errors?.export" role="alert" class="text-sm text-red-600">{{ errors.export }}</p>
                 <p v-if="local && catalogEdit && catalogRadio && variantChanges" class="text-xs text-amber-600">Salva le modifiche alle varianti e ai link prima di aprire la scheda varianti.</p>
                 <p v-if="variantsMessage" role="status" class="text-sm text-emerald-600">{{ variantsMessage }}</p>
                 <p v-if="variantsError" role="alert" class="text-sm text-red-600">{{ variantsError }}</p>

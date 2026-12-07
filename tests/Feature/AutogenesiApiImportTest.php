@@ -51,6 +51,36 @@ class AutogenesiApiImportTest extends TestCase
         ];
     }
 
+    public function test_new_product_import_opens_camera_draft_without_vehicle(): void
+    {
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class);
+        $user = User::factory()->create(['is_admin' => true]);
+        $product = $this->product('España', 50);
+        $product['ae_item_base_info_dto'] = ['subject' => 'Cámara 360', 'detail' => '<p>Cámara panorámica.</p>'];
+        $product['ae_item_sku_info_dtos']['ae_item_sku_info_d_t_o'][0]['ae_sku_property_dtos']['ae_sku_property_d_t_o'][0]['property_value_definition_name'] = 'Cámara 360';
+        $this->mock(AutogenesiAliExpressApi::class)->shouldReceive('product')->once()->with($user->id, '1005013469457029')->andReturn($product);
+        Http::fake(['https://ae01.alicdn.com/*' => function ($request) {
+            $image = imagecreatetruecolor(220, 220);
+            imagefill($image, 0, 0, imagecolorallocate($image, (int) basename($request->url(), '.png') * 60, 20, 50));
+            ob_start();
+            imagepng($image);
+            return Http::response(ob_get_clean(), 200, ['Content-Type' => 'image/png']);
+        }]);
+
+        $response = $this->actingAs($user)->post(route('imported-products.new-from-aliexpress'), [
+            'source_url' => 'https://es.aliexpress.com/item/1005013469457029.html',
+            'category' => 'camera', 'product_brand' => 'Marca', 'product_model' => 'Cámara 360',
+        ]);
+
+        $response->assertSessionHasNoErrors();
+        $draft = AutogenesiProduct::firstOrFail();
+        $response->assertRedirect('/autogenesi?draft='.$draft->id);
+        $this->assertSame('camera', $draft->category());
+        $this->assertNull($draft->year_from);
+        $this->assertNull($draft->variants[0]['selling_price']);
+        $this->assertStringContainsString('Cámara 360', $draft->variants[0]['label']);
+    }
+
     public static function criteria(): array
     {
         return [

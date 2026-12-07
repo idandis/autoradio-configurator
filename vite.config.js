@@ -8,8 +8,9 @@ export default defineConfig({
     build: {
         rollupOptions: {
             output: {
-                // Keep releases isolated from partially uploaded or stale chunks.
-                chunkFileNames: 'assets/[name]-v2-[hash].js',
+                // Rotate module URLs after the v2 cache served incompatible exports.
+                entryFileNames: 'assets/[name]-v3-[hash].js',
+                chunkFileNames: 'assets/[name]-v3-[hash].js',
             },
         },
     },
