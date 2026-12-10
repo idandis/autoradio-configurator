@@ -22,7 +22,7 @@ const benefits = [
 <template>
     <main class="home-beta">
         <section class="home-hero" aria-labelledby="home-title">
-            <img src="/images/home-beta/hero.webp" alt="Autoradio Android e strada costiera italiana al tramonto" fetchpriority="high" class="home-hero-image" />
+            <img src="/images/home-beta/hero-natale.webp" alt="Autoradio touchscreen tra i regali sotto un albero di Natale" fetchpriority="high" class="home-hero-image home-hero-image--christmas" />
             <div class="home-hero-shade"></div>
             <div class="home-hero-content">
                 <p class="home-beta-label"><span class="home-copy-full">LA TUA AUTO, UNA NUOVA ESPERIENZA</span><span class="home-copy-short">UNA NUOVA ESPERIENZA</span></p>
@@ -75,4 +75,15 @@ const benefits = [
 @media(prefers-reduced-motion:reduce){.home-path,.home-product,.home-cta{transition:none}.home-path:hover,.home-product:hover,.home-cta:hover{transform:none}}
 .home-product-image{position:relative}.home-discount-badge{position:absolute;top:8px;right:0;z-index:1;background:#facc15;color:#121212;font-size:18px;font-weight:800;line-height:1;padding:8px 10px;border-radius:7px;white-space:nowrap}
 @media(max-width:767px){.home-product-price{font-size:clamp(11px,3.5vw,15px)}}
+@media (min-width: 768px) {
+    .home-hero-image--christmas {
+        inset: 0 0 0 auto;
+        width: min(66%, 850px);
+        object-position: right top;
+    }
+}
+
+@media (max-width: 767px) {
+    .home-hero-image--christmas { object-position: 76% top; }
+}
 </style>

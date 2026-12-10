@@ -19,7 +19,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
         @if ($preloadHero ?? false)
-            <link rel="preload" as="image" href="/images/home-beta/hero.webp" fetchpriority="high">
+            <link rel="preload" as="image" href="/images/home-beta/hero-natale.webp" fetchpriority="high">
         @endif
         <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png?v=1">
 
