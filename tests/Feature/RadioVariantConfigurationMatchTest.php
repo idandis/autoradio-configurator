@@ -31,6 +31,16 @@ class RadioVariantConfigurationMatchTest extends TestCase
                 'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [['property_value_definition_name' => $label]]]], $labels, array_keys($labels))]];
     }
 
+    public function test_bmw_variants_match_compact_memory_without_crossing_platform_or_cpu(): void
+    {
+        $updater = app(\App\Services\CatalogPriceUpdater::class);
+        $this->assertTrue($updater->compatibleNames('8G 64G F20 NBT', '8G64 F20 NBT · Polonia'));
+        $this->assertTrue($updater->compatibleNames('Qualcomm 8G 64G F20 NBT', 'Q8G64 F20 NBT · Polonia'));
+        $this->assertFalse($updater->compatibleNames('8G 64G F20 NBT', '8G64 F30 EVO · China Mainland'));
+        $this->assertFalse($updater->compatibleNames('8G 64G F20 NBT', 'Q8G64 F20 NBT · Polonia'));
+        $this->assertSame('Qualcomm 8G 64G F20 NBT', $updater->recreatedVariantName('Q8G64 F20 NBT · Polonia'));
+    }
+
     public function test_known_brands_match_table_codes_to_app_memory_and_cpu(): void
     {
         $s = app(CatalogPriceUpdater::class);

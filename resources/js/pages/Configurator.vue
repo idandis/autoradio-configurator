@@ -9,6 +9,7 @@ import CartProductTitle from '@/components/CartProductTitle.vue';
 import PromotionPrice from '@/components/PromotionPrice.vue';
 import ProductDiscountEditor from '@/components/ProductDiscountEditor.vue';
 import HomeBetaContent from '@/components/HomeBetaContent.vue';
+import HeaderSnow from '@/components/HeaderSnow.vue';
 import ItalianStoreHeader from '@/components/ItalianStoreHeader.vue';
 import ItalianStoreFooter from '@/components/ItalianStoreFooter.vue';
 
@@ -351,8 +352,13 @@ const vehicleBrandModelEntries = (
     });
 };
 
-const sameVehicleModel = (a: string | null, b: string | null) =>
-    a === b || (a !== null && b !== null && modelName(a) === modelName(b));
+const pickerModelName = (brand: string | null, model: string) =>
+    brand?.trim().toUpperCase() === 'TOYOTA' && /^land[\s-]*cruiser\b/i.test(model.trim())
+        ? 'Land Cruiser'
+        : modelName(model);
+
+const sameVehicleModel = (a: string | null, b: string | null, brand: string | null) =>
+    a === b || (a !== null && b !== null && pickerModelName(brand, a) === pickerModelName(brand, b));
 
 const supportsVehicleCombination = (
     brandList: string | null | undefined,
@@ -360,7 +366,7 @@ const supportsVehicleCombination = (
     selectedBrand: string | null,
     selectedModel: string | null,
 ) => selectedBrand === null || selectedModel === null || vehicleBrandModelEntries(brandList, modelList)
-    .some((entry) => entry.brand === selectedBrand && sameVehicleModel(entry.model, selectedModel));
+    .some((entry) => entry.brand === selectedBrand && sameVehicleModel(entry.model, selectedModel, entry.brand));
 
 const supportsVehicleBrand = (
     brandList: string | null | undefined,
@@ -563,7 +569,7 @@ const handleVehicleYearChange = async (event: Event) => {
 };
 
 const selectVehicleModel = async (model: string, focusScreenButton = false) => {
-    if (sameVehicleModel(selectedModel.value, model)) {
+    if (sameVehicleModel(selectedModel.value, model, selectedBrand.value)) {
         selectedModel.value = null;
         selectedScreenVariantIds.value = [];
         selectedCameraKeys.value = [];
@@ -618,14 +624,14 @@ const mobileVehiclePicker = ref<InstanceType<typeof MobileVehiclePicker> | null>
 const mobileVehicleViewport = ref(typeof window === 'undefined' || window.innerWidth < 1024);
 const updateVehicleViewport = () => { mobileVehicleViewport.value = window.innerWidth < 1024; };
 const mobileVehicleEntries = computed(() => compatibilityEntries.value.map(entry => ({
-    ...entry, model: indexedVehicleModel(entry.model).model,
+    ...entry, model: pickerModelName(entry.brand, indexedVehicleModel(entry.model).model),
 })).filter(entry => entry.model));
 const openVehicleSelection = () => {
     mobileVehiclePicker.value?.open();
 };
 const completeMobileVehicle = async (vehicle: { brand: string | null; model: string | null; year: number | null }) => {
     if (!vehicle.brand || !vehicle.model || vehicle.year === null) return;
-    if (selectedBrand.value === vehicle.brand && sameVehicleModel(selectedModel.value, vehicle.model) && selectedYear.value === vehicle.year) {
+    if (selectedBrand.value === vehicle.brand && sameVehicleModel(selectedModel.value, vehicle.model, vehicle.brand) && selectedYear.value === vehicle.year) {
         openSteps.value = [...openSteps.value.filter(step => step !== 'vehicle' && step !== 'screen'), 'screen'];
         await nextTick();
         window.requestAnimationFrame(() => screenStepButton.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -1126,7 +1132,7 @@ const models = computed(() => {
                         year <= entry.yearTo
                     );
                 })
-                .map((entry) => modelName(indexedVehicleModel(entry.model).model))
+                .map((entry) => pickerModelName(entry.brand, indexedVehicleModel(entry.model).model))
                 .filter(Boolean),
         ),
     ].sort((first, second) => first.localeCompare(second, props.locale, {
@@ -1220,7 +1226,7 @@ const selectedCompatibilityEntry = computed(() => {
         compatibilityEntries.value.find(
             (entry) =>
                 entry.brand === selectedBrand.value &&
-                sameVehicleModel(entry.model, selectedModel.value) &&
+                sameVehicleModel(entry.model, selectedModel.value, entry.brand) &&
                 entry.yearFrom !== null &&
                 entry.yearTo !== null &&
                 selectedYear.value! >= entry.yearFrom &&
@@ -1821,7 +1827,7 @@ const restoreConfiguratorState = async () => {
         const modelIsValid = brand !== null && year !== null && typeof state.selectedModel === 'string'
             && compatibilityEntries.value.some((entry) =>
                 entry.brand === brand
-                && sameVehicleModel(entry.model, state.selectedModel)
+                && sameVehicleModel(entry.model, state.selectedModel, entry.brand)
                 && entry.yearFrom !== null
                 && entry.yearTo !== null
                 && year >= entry.yearFrom
@@ -1833,7 +1839,7 @@ const restoreConfiguratorState = async () => {
         selectedYear.value = year;
         customerBudget.value = typeof state.customerBudget === 'string' ? state.customerBudget : '';
         await nextTick();
-        selectedModel.value = modelIsValid ? state.selectedModel : null;
+        selectedModel.value = modelIsValid ? pickerModelName(brand, state.selectedModel) : null;
         if (selectedBrand.value && selectedModel.value && selectedYear.value !== null) {
             await loadSpecificScreens(selectedBrand.value, selectedModel.value, selectedYear.value);
         }
@@ -1998,7 +2004,7 @@ const applySharedConfiguration = async (configuration: SharedConfigurationPayloa
         && Number.isInteger(year)
         && compatibilityEntries.value.some((entry) =>
             entry.brand === resolvedBrand
-            && sameVehicleModel(entry.model, model)
+            && sameVehicleModel(entry.model, model, entry.brand)
             && entry.yearFrom !== null
             && entry.yearTo !== null
             && year >= entry.yearFrom
@@ -2023,7 +2029,7 @@ const applySharedConfiguration = async (configuration: SharedConfigurationPayloa
     await nextTick();
     selectedYear.value = validVehicle ? year : null;
     await nextTick();
-    selectedModel.value = validVehicle ? model : null;
+    selectedModel.value = validVehicle ? pickerModelName(resolvedBrand, model) : null;
     if (selectedBrand.value && selectedModel.value && selectedYear.value !== null) {
         await loadSpecificScreens(selectedBrand.value, selectedModel.value, selectedYear.value);
     }
@@ -2364,11 +2370,11 @@ const selectedVehicleImageUrl = computed(() => {
     }
 
     const brandSlug = slugifyVehiclePart(selectedBrand.value);
-    const modelSlug = slugifyVehiclePart(selectedModel.value);
+    const model = selectedModel.value;
     const filename = props.vehicleImageMappings
         .filter((mapping) =>
             slugifyVehiclePart(mapping.brand) === brandSlug &&
-            slugifyVehiclePart(mapping.model) === modelSlug &&
+            (sameVehicleModel(mapping.model, model, mapping.brand) || slugifyVehiclePart(mapping.model) === slugifyVehiclePart(model)) &&
             selectedYear.value! >= mapping.yearFrom &&
             selectedYear.value! <= mapping.yearTo,
         )
@@ -4389,7 +4395,8 @@ watch(
             </div>
 
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-                <div class="grid h-24 grid-cols-[1fr_auto_1fr] items-center gap-5 lg:flex lg:justify-between">
+                <div class="relative grid h-24 grid-cols-[1fr_auto_1fr] items-center gap-5 lg:flex lg:justify-between">
+                    <HeaderSnow />
                     <button
                         type="button"
                         class="col-start-1 justify-self-start rounded-md p-2 transition hover:bg-white/10 lg:hidden"
@@ -4676,7 +4683,7 @@ watch(
                                         @click="selectVehicleModel(model)"
                                         class="rounded-lg border px-4 py-3 text-sm transition"
                                         :class="
-                                            sameVehicleModel(selectedModel, model)
+                                            sameVehicleModel(selectedModel, model, selectedBrand)
                                                 ? 'border-amber-400 bg-amber-400 text-black'
                                                 : 'border-amber-400 bg-[#121212] text-amber-400 active:bg-amber-400 active:text-black md:hover:bg-amber-400 md:hover:text-black'
                                         "

@@ -180,6 +180,8 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::delete('/dashboard/whatsapp/chats/{chat}', [WhatsAppChatsController::class, 'destroy'])->whereNumber('chat')->name('whatsapp-chats.destroy');
     Route::patch('/dashboard/whatsapp/chats/{chat}', [WhatsAppChatsController::class, 'update'])->whereNumber('chat')->name('whatsapp-chats.update');
     Route::get('/dashboard/whatsapp/status', [WhatsAppAssistantController::class, 'status'])->name('whatsapp-assistant.status');
+    Route::get('/dashboard/utility', fn () => \Inertia\Inertia::render('Utility', ['local' => app()->environment('local')]))->name('utility.index');
+    Route::post('/dashboard/utility/translate-voice', [WhatsAppAssistantController::class, 'translateVoice'])->middleware('throttle:10,1')->name('utility.translate-voice');
     Route::post('/dashboard/whatsapp/preview', [WhatsAppAssistantController::class, 'preview'])->middleware('throttle:10,1')->name('whatsapp-assistant.preview');
     Route::get('/dashboard/whatsapp/quotes/{id}/pdf', [WhatsAppAssistantController::class, 'quotePdf'])->whereUuid('id')->name('whatsapp-assistant.quote-pdf');
     Route::post('/dashboard/whatsapp/preview/photo-email', [WhatsAppAssistantController::class, 'sendPreviewPhotoEmail'])->middleware('throttle:3,1')->name('whatsapp-assistant.preview-photo-email');

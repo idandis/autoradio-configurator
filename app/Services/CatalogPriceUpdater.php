@@ -28,7 +28,7 @@ class CatalogPriceUpdater
         return array_values(array_unique($ids));
     }
 
-    public function offers(array $product, string $source): array
+    public function offers(array $product, string $source, bool $includeUnavailable = false): array
     {
         $rows = data_get($product, 'ae_item_sku_info_dtos.ae_item_sku_info_d_t_o', []);
         if (isset($rows['sku_id'])) $rows = [$rows];
@@ -36,9 +36,10 @@ class CatalogPriceUpdater
         $out = [];
         foreach ($rows as $r) {
             $cost = $r['offer_sale_price'] ?? $r['sku_price'] ?? null;
-            if (($r['currency_code'] ?? '') !== 'EUR' || !is_numeric($cost) || $cost <= 0 || $cost > 999999
+            $unavailable = ($r['currency_code'] ?? '') !== 'EUR' || !is_numeric($cost) || $cost <= 0 || $cost > 999999
                 || (isset($r['sku_available_stock']) && (int) $r['sku_available_stock'] <= 0)
-                || in_array($r['sku_stock'] ?? true, [false, 'false', 0, '0'], true)) continue;
+                || in_array($r['sku_stock'] ?? true, [false, 'false', 0, '0'], true);
+            if ($unavailable && !$includeUnavailable) continue;
             $props = data_get($r, 'ae_sku_property_dtos.ae_sku_property_d_t_o', []);
             if (isset($props['sku_property_id'])) $props = [$props];
             $label = implode(' · ', array_filter(array_map(fn ($p) => trim($p['property_value_definition_name'] ?? '') ?: trim($p['sku_property_value'] ?? ''), $props))) ?: (string) ($r['sku_attr'] ?? '');
@@ -46,7 +47,7 @@ class CatalogPriceUpdater
             $out[] = ['source_id' => $source, 'sku_id' => (string) ($r['sku_id'] ?? ''),
                 'label' => $label, 'configuration_profile' => $profile,
                 'attr' => $this->attributes((string) ($r['sku_attr'] ?? '')),
-                'cost' => number_format((float) $cost, 2, '.', '')];
+                'cost' => $unavailable ? null : number_format((float) $cost, 2, '.', '')];
         }
         return $out;
     }
@@ -97,6 +98,10 @@ class CatalogPriceUpdater
             if ($cores === null) $cores = $resolved['cores'];
             if ($profile === RadioVariantConfigurations::PROFILE && app(RadioVariantConfigurations::class)->code($label) === 'P1L') $cores = 4;
         }
+        if ($platform = $this->platform($label)) {
+            return ($this->qualcomm($label) ? 'Qualcomm ' : '').$ram.'G '.$rom.'G '.$platform;
+        }
+
         return ($cores ? $cores.'Core ' : '').$ram.'G '.$rom.'G'.(($version = $this->variantVersion($label)) ? '-'.$version : '');
     }
 
@@ -125,11 +130,24 @@ class CatalogPriceUpdater
         return null;
     }
 
+    private function platform(string $label): ?string
+    {
+        if (!preg_match('/\b(F\d{2})[\s_-]+(NBT(?:[\s_-]+EVO)?|EVO|CIC|CCC)\b/i', $label, $match)) return null;
+
+        return strtoupper($match[1].' '.preg_replace('/[\s_-]+/', ' ', $match[2]));
+    }
+
+    private function qualcomm(string $label): bool
+    {
+        return (bool) preg_match('/\bQUALCOMM\b|\bQ(?=\d{1,2}\s*G)/i', $label);
+    }
+
     private function memory(string $label): ?array
     {
+        if ($this->platform($label)) $label = preg_replace('/\bQ(?=\d{1,2}\s*G)/i', '', $label);
         if (!preg_match('/\b(\d{1,2})\s*(?:G(?:B)?)?\s*[-+\/ ,]+\s*(\d{2,4})\s*G(?:B)?\b/iu', $label, $m)
             && !preg_match('/(?<![\pL\pN])(\d{1,2})\s*[-+\/]\s*(16|32|64|128|256|512|1024)(?!\d)/iu', $label, $m)
-            && !preg_match('/(?<![\pL\pN])(\d{1,2})\s*G(?:B)?\s*(16|32|64|128|256|512|1024)\s*G(?:B)?(?![\pL\pN])/iu', $label, $m)) return null;
+            && !preg_match('/(?<![\pL\pN])(\d{1,2})\s*G(?:B)?\s*(16|32|64|128|256|512|1024)(?:\s*G(?:B)?)?(?![\pL\pN])/iu', $label, $m)) return null;
         return (int) $m[1] >= 1 && (int) $m[1] <= 32 ? [(int) $m[1], (int) $m[2]] : null;
     }
 
@@ -197,8 +215,11 @@ class CatalogPriceUpdater
         return [$matches[0]];
     }
 
-    private function compatibleNames(string $local, string $supplier, ?string $profile = null): bool
+    public function compatibleNames(string $local, string $supplier, ?string $profile = null): bool
     {
+        $platform = $this->platform($local);
+        if ($platform !== $this->platform($supplier)) return false;
+        if ($platform && $this->qualcomm($local) !== $this->qualcomm($supplier)) return false;
         if ($this->variantVersion($local) !== $this->variantVersion($supplier)) return false;
         $level = fn (string $name) => preg_match('/\b(?:LOWER|LOW)\b/iu', $name) ? 'low'
             : (preg_match('/\b(?:HIGHER|HIGH)\b/iu', $name) ? 'high' : null);

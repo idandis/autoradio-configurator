@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Area not served</title>
+    <link rel="stylesheet" href="{{ asset('css/christmas-garland.css') }}">
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f5f5f4; color: #1c1917; font-family: Arial, sans-serif; }
@@ -11,9 +12,11 @@
         h1 { margin: 0 0 18px; font-size: clamp(28px, 5vw, 42px); }
         p { margin: 0; font-size: 18px; line-height: 1.65; color: #57534e; }
         a { color: #c2410c; font-weight: 700; }
+        .christmas-garland { position: fixed; inset: 0 0 auto; }
     </style>
 </head>
 <body>
+    @include('partials.christmas-garland')
     <main>
         <h1>This area is not currently served</h1>
         <p>

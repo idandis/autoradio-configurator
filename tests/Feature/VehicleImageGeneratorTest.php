@@ -11,6 +11,55 @@ class VehicleImageGeneratorTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_december_images_cover_each_vehicle_and_body_change(): void
+    {
+        $resolver = app(\App\Services\VehicleImageResolver::class);
+        foreach ([
+            ['TOYOTA', 'Celica', 2000, 2005, 'toyota-celica-2000-2005.webp'],
+            ['BMW', 'Serie 5', 2005, 2010, 'bmw-serie-5-2005-2010.webp'],
+            ['BMW', 'Serie 3', 1993, 1999, 'bmw-serie-3-1993-1999.webp'],
+            ['BMW', 'Serie 8', 1993, 1999, 'bmw-serie-8-1993-1999.webp'],
+            ['BMW', 'Serie Z', 1993, 1999, 'bmw-serie-z-1993-1999.webp'],
+            ['FORD', 'Focus 2', 2005, 2011, 'ford-focus-2-2005-2011.webp'],
+            ['FORD', 'Galaxy', 2005, 2011, 'ford-galaxy-2005-2011.webp'],
+            ['FORD', 'Fusion', 2005, 2011, 'ford-fusion-2005-2011.webp'],
+            ['FORD', 'C-max', 2005, 2011, 'ford-c-max-2005-2011.webp'],
+            ['FORD', 'Transit connect', 2005, 2011, 'ford-transit-connect-2005-2011.webp'],
+            ['FORD', 'Mondeo', 2005, 2011, 'ford-mondeo-2005-2011.webp'],
+            ['SEAT', 'Altea', 2004, 2015, 'seat-altea-2004-2015.webp'],
+            ['SEAT', 'Toledo', 2004, 2015, 'seat-toledo-2004-2015.webp'],
+            ['FORD', 'Tourneo', 2005, 2014, 'ford-tourneo-2005-2014.webp'],
+        ] as [$brand, $model, $from, $to, $file]) {
+            $this->assertSame(IMAGETYPE_WEBP, exif_imagetype(public_path('images/vehicles-dark/'.$file)));
+            foreach (range($from, $to) as $year) {
+                $this->assertNotNull($resolver->resolveFilename($brand, $model, $year));
+            }
+            ConfiguratorProduct::create([
+                'handle' => pathinfo($file, PATHINFO_FILENAME), 'category' => 'screen',
+                'title' => 'Radio', 'title_it' => 'Radio', 'title_en' => 'Radio',
+                'brand' => $brand, 'model' => $model, 'year_from' => $from, 'year_to' => $to,
+            ]);
+        }
+        foreach ([
+            ['Galaxy', 2005, 'ford-galaxy-2005-2006.webp'],
+            ['Galaxy', 2008, 'ford-galaxy-2005-2011.webp'],
+            ['Mondeo', 2005, 'ford-mondeo-2005-2011.webp'],
+            ['Mondeo', 2010, 'ford-mondeo-2007-2011.webp'],
+            ['C-max', 2007, 'ford-c-max-2005-2011.webp'],
+            ['C-max', 2011, 'ford-c-max-2010-2011.webp'],
+            ['Tourneo', 2007, 'ford-tourneo-2005-2014.webp'],
+            ['Tourneo', 2014, 'ford-tourneo-connect-2013-2014.webp'],
+        ] as [$model, $year, $file]) {
+            $this->assertSame($file, $resolver->resolveFilename('FORD', $model, $year));
+        }
+        $this->assertSame('seat-toledo-2004-2015.webp', $resolver->resolveFilename('SEAT', 'Toledo', 2008));
+        $this->assertSame('seat-toledo-2012-2015.webp', $resolver->resolveFilename('SEAT', 'Toledo', 2015));
+        $this->assertCount(0, app(VehicleImageGenerator::class)->missingVehicles());
+        $this->actingAs(\App\Models\User::factory()->create(['is_admin' => true]));
+        $this->get(route('dashboard'))->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('postImportTasks.imageCount', 0));
+    }
+
     public function test_november_27_vehicle_images_cover_requested_years(): void
     {
         $resolver = app(\App\Services\VehicleImageResolver::class);

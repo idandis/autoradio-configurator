@@ -278,14 +278,26 @@ class CatalogVariantMatchController extends Controller
         $sources = $replacement ? [$replacement] : array_slice($updater->sources($product), 0, 3);
         $offers = [];
         try {
-            foreach ($sources as $source) $offers = [...$offers, ...$updater->offers($api->product($request->user()->id, $source), $source)];
+            foreach ($sources as $source) $offers = [...$offers, ...$updater->offers($api->product($request->user()->id, $source), $source, true)];
         } catch (\RuntimeException $e) { return response()->json(['message' => $e->getMessage()], 422); }
         $result = DB::transaction(function () use ($request, $product, $updater, $replacement, $offers) {
             $p = $product->newQuery()->lockForUpdate()->findOrFail($product->id);
             abort_unless($updater->isRadio($p), 403);
             if ($replacement) $this->replaceLink($p, $replacement, 0, $updater);
-            $result = $updater->apply($p->id, $offers, null, null, true, true);
+            $available = array_values(array_filter($offers, fn ($offer) => $offer['cost'] !== null));
+            $result = $updater->apply($p->id, $available, null, null, true, true);
             $matched = array_filter($result['variants'], fn ($v) => $v['status'] !== 'skipped');
+            if (!$matched) {
+                $unavailable = collect($offers)->whereNull('cost');
+                $names = collect($result['variants'])->filter(function ($variant) use ($updater, $unavailable, $available) {
+                    $matches = fn ($offer) => $updater->compatibleNames($variant['title'] ?? '', $offer['label'], $offer['configuration_profile'] ?? null);
+
+                    return $unavailable->contains($matches) && !collect($available)->contains($matches);
+                })->pluck('title')->unique();
+                if ($names->isNotEmpty()) {
+                    throw ValidationException::withMessages(['variants' => 'Varianti riconosciute ma senza un’offerta disponibile con costo EUR verificabile: '.$names->implode(', ').'. Link e prezzi invariati.']);
+                }
+            }
             if (!$matched) throw ValidationException::withMessages(['variants' => 'Nessun abbinamento univoco per nome: link e prezzi non modificati. Abbina manualmente.']);
             foreach ($matched as $row) {
                 $v = $p->variants()->findOrFail($row['id']); $meta = $v->meta;

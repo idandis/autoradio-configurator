@@ -3,7 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AutoGenesi · AliExpress</title>
+<link rel="stylesheet" href="{{ asset('css/christmas-garland.css') }}">
 <body style="background:#101010;color:#eee;font:16px system-ui;max-width:760px;margin:60px auto;padding:24px">
+@include('partials.christmas-garland')
 <h1>AutoGenesi · AliExpress</h1>
 <p>Callback HTTPS: <code>{{ $callback }}</code></p>
 @if ($connection['connected'])
@@ -43,7 +45,7 @@
 <form method="post" action="{{ route('autogenesi.aliexpress.exchange') }}">@csrf<button>Completa collegamento</button></form>
 @endif
 @if ($ready)
-<form method="post" action="{{ route('autogenesi.aliexpress.authorize') }}">@csrf<button>Autorizza AliExpress</button></form>
+<form method="post" action="{{ route('autogenesi.aliexpress.authorize') }}">@csrf<button>Autorizza AliExpress</button> <button name="fresh_login" value="1">Accedi di nuovo ad AliExpress</button></form>
 @else
 <p>Callback pronto. Completa la creazione dell’app AliExpress, poi configura ALIEXPRESS_APP_KEY e ALIEXPRESS_APP_SECRET nel file .env locale.</p>
 @endif

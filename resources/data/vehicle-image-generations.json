@@ -582,5 +582,21 @@
         "year_from": 2017,
         "year_to": 2025,
         "image": "man-van-2017-2025.webp"
+    },
+    "ford-tourneo-connect-i": {
+        "brand": "FORD",
+        "model": "Tourneo Connect",
+        "aliases": ["Tourneo", "Tourneo Connect"],
+        "year_from": 2005,
+        "year_to": 2012,
+        "image": "ford-tourneo-2005-2014.webp"
+    },
+    "ford-tourneo-connect-ii": {
+        "brand": "FORD",
+        "model": "Tourneo Connect",
+        "aliases": ["Tourneo", "Tourneo Connect"],
+        "year_from": 2013,
+        "year_to": 2014,
+        "image": "ford-tourneo-connect-2013-2014.webp"
     }
 }

@@ -58,11 +58,11 @@ async function search() {
     catch (e) { error.value = e instanceof Error ? e.message : 'Ricerca non completata.'; }
     finally { busy.value = false; }
 }
-async function authorize() {
+async function authorize(freshLogin = false) {
     if (authorizing.value || authWait.value > 0) return;
     authorizing.value = true; error.value = '';
     try {
-        const data = await request('/autogenesi/aliexpress/authorize', {});
+        const data = await request('/autogenesi/aliexpress/authorize', { fresh_login: freshLogin });
         window.location.assign(data.url);
     } catch (e) {
         error.value = e instanceof Error ? e.message : 'Autorizzazione non avviata.';
@@ -88,7 +88,8 @@ async function read(id: string) {
             <span v-if="expiry" class="text-muted-foreground">Scadenza: {{ expiry }}</span>
         </div>
         <div v-if="!connected" class="flex flex-wrap items-center gap-3">
-            <button type="button" class="rounded-lg bg-amber-500 px-4 py-2 font-medium text-black disabled:opacity-50" :disabled="authorizing || busy || authWait > 0" @click="authorize">{{ authorizing ? 'Apertura AliExpress…' : authWait > 0 ? `Riprova tra ${authWait} s` : 'Autorizza AliExpress' }}</button>
+            <button type="button" class="rounded-lg bg-amber-500 px-4 py-2 font-medium text-black disabled:opacity-50" :disabled="authorizing || busy || authWait > 0" @click="authorize()">{{ authorizing ? 'Apertura AliExpress…' : authWait > 0 ? `Riprova tra ${authWait} s` : 'Autorizza AliExpress' }}</button>
+            <button type="button" class="rounded-lg border px-4 py-2 text-sm disabled:opacity-50" :disabled="authorizing || busy || authWait > 0" @click="authorize(true)">Accedi di nuovo ad AliExpress</button>
             <p class="text-sm text-amber-500">Autorizza l’account per usare la ricerca API.</p>
         </div>
         <form class="flex flex-wrap gap-3" @submit.prevent="search">

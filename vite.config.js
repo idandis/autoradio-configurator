@@ -8,9 +8,8 @@ export default defineConfig({
     build: {
         rollupOptions: {
             output: {
-                // Rotate module URLs after the v2 cache served incompatible exports.
-                entryFileNames: 'assets/[name]-v3-[hash].js',
-                chunkFileNames: 'assets/[name]-v3-[hash].js',
+                entryFileNames: 'assets/[name]-v4-[hash].js',
+                chunkFileNames: 'assets/[name]-v4-[hash].js',
             },
         },
     },

@@ -41,6 +41,7 @@
 
         @routes
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        <link rel="stylesheet" href="{{ asset('css/christmas-garland.css') }}">
         @inertiaHead
     </head>
     <body class="font-sans antialiased">
@@ -54,6 +55,7 @@
             </iframe>
         </noscript>
         <!-- End Google Tag Manager (noscript) -->
+        @include('partials.christmas-garland')
         @inertia
     </body>
 </html>

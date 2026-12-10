@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { Menu, X, ShoppingCart } from '@lucide/vue';
+import HeaderSnow from '@/components/HeaderSnow.vue';
 defineProps<{ cartCount?: number }>();
 const emit = defineEmits<{ cart: [] }>();
 const open = ref(false);
@@ -10,7 +11,8 @@ const links = [{ href: '/', label: 'Home' }, { href: '/chi-siamo', label: 'Chi s
 <template>
     <header class="border-b border-neutral-800 bg-[#121212] text-white">
         <div class="flex h-12 items-center justify-center bg-[#334fb4] px-4 text-center text-[11px] font-semibold tracking-[0.12em] sm:text-xs">Ti diamo il benvenuto nel nostro negozio</div>
-        <div class="mx-auto grid h-24 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 sm:px-6 lg:flex lg:gap-5 lg:px-8">
+        <div class="relative mx-auto grid h-24 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 sm:px-6 lg:flex lg:gap-5 lg:px-8">
+            <HeaderSnow />
             <button type="button" class="justify-self-start rounded-lg p-2 hover:bg-white/5 lg:hidden" :aria-expanded="open" aria-controls="italian-navigation" :aria-label="open ? 'Chiudi menu' : 'Apri menu'" @click="open = !open"><X v-if="open" :size="28" /><Menu v-else :size="28" /></button>
             <a href="/" aria-label="Autoradio Italiano · Home" class="shrink-0 justify-self-center"><img src="/images/logo-it-small.webp" alt="Autoradio Italiano" width="288" height="288" class="h-[90px] w-32 object-cover sm:w-36" /></a>
             <nav aria-label="Navigazione principale" class="hidden flex-1 items-center gap-8 pl-4 text-sm lg:flex"><a v-for="link in links" :key="link.href" :href="link.href" class="transition hover:text-amber-400">{{ link.label }}</a></nav>

@@ -158,6 +158,31 @@ class WhatsAppAssistantController extends Controller
         }
     }
 
+    public function translateVoice(Request $request, \App\Services\WhatsAppVoice $voice)
+    {
+        abort_unless(app()->environment('local'), 403);
+        $data = $request->validate(['audio' => ['required', 'file', 'max:12288']]);
+        $file = $data['audio'];
+        if (! in_array(strtolower($file->getClientOriginalExtension()), ['ogg', 'oga', 'opus', 'oqg'], true)
+            || file_get_contents($file->getRealPath(), false, null, 0, 4) !== 'OggS') {
+            return response()->json(['message' => 'Carica un vocale WhatsApp in formato Ogg.'], 422);
+        }
+
+        set_time_limit(165);
+        try {
+            $transcript = $voice->upload($file);
+        } catch (Throwable) {
+            return response()->json(['message' => 'Trascrizione non riuscita. Verifica Whisper e FFmpeg e usa un vocale di massimo 2 minuti.'], 422);
+        }
+
+        try {
+            return response()->json(['transcript' => $transcript, 'translation' => $voice->translateToItalian($transcript)]);
+        } catch (Throwable) {
+            return response()->json(['transcript' => $transcript, 'translation' => null,
+                'message' => 'Trascrizione pronta. Traduzione non riuscita. Verifica la configurazione OpenAI o riprova.']);
+        }
+    }
+
     public function preview(Request $request, WhatsAppTestBot $bot, WhatsAppAssistantSettings $settings)
     {
         $data = $request->validate(['message' => ['required_without_all:photo,audio', 'nullable', 'string', 'max:3000'],

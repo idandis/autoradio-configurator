@@ -13,6 +13,65 @@ class ConfiguratorProductDescriptionTranslationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_december_catalogs_import_compact_html_and_clear_dashboard_tasks(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.openai.api_key' => null]);
+        $items = json_decode(file_get_contents(base_path('tests/Fixtures/post-import-2026-12-08.json')), true, 512, JSON_THROW_ON_ERROR);
+        $catalogs = [];
+        foreach (['screen', 'camera'] as $category) {
+            foreach (['titles', 'descriptions'] as $kind) {
+                foreach (['it', 'en'] as $locale) {
+                    $catalogs[$category][$kind][$locale] = json_decode(file_get_contents(resource_path("data/{$category}-{$kind}-{$locale}.json")), true, 512, JSON_THROW_ON_ERROR);
+                }
+            }
+        }
+        foreach ($items as $item) {
+            $handle = $item['handle'];
+            $catalog = $catalogs[$item['category']];
+            $html = $item['description'] ? $catalog['descriptions']['it'][$handle]['source'] : null;
+            ConfiguratorProduct::create([
+                'handle' => $handle, 'category' => $item['category'],
+                'title' => $catalog['titles']['it'][$handle]['source'],
+                'body_html' => $html === null ? null : preg_replace('/>\s+</u', '><', $html),
+            ]);
+        }
+        $originals = ConfiguratorProduct::all()->keyBy('handle');
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->post(route('dashboard.database.migrate'))->assertRedirect()->assertSessionHasNoErrors();
+        foreach ($items as $item) {
+            $handle = $item['handle'];
+            $product = ConfiguratorProduct::where('handle', $handle)->firstOrFail();
+            $this->assertSame($originals[$handle]->title, $product->title);
+            $this->assertSame($originals[$handle]->body_html, $product->body_html);
+            foreach (['it', 'en'] as $locale) {
+                foreach (['titles' => 'title', 'descriptions' => 'body_html'] as $kind => $column) {
+                    if ($kind === 'descriptions' && ! $item['description']) continue;
+                    $entry = $catalogs[$item['category']][$kind][$locale][$handle];
+                    $this->assertSame($entry['translation'], $product->{$column.'_'.$locale});
+                }
+            }
+        }
+        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('postImportTasks.translationCount', 0)
+            ->where('postImportTasks.descriptionTranslationCount', 0));
+    }
+
+    public function test_catalog_import_keeps_inline_spacing_significant(): void
+    {
+        Http::preventStrayRequests();
+        $handle = 'kit-camara-trasera-dinamica-mib3-audi-a3-2021-2024';
+        $entry = json_decode(file_get_contents(resource_path('data/camera-descriptions-it.json')), true)[$handle];
+        $html = str_replace('</strong><span>', '</strong> <span>', $entry['source']);
+        $this->assertNotSame($entry['source'], $html);
+        $product = ConfiguratorProduct::create([
+            'handle' => $handle, 'category' => 'camera', 'title' => 'Camera', 'body_html' => $html,
+        ]);
+        $this->artisan('configurator:translate-descriptions', ['locale' => 'it', '--catalog-only' => true])->assertSuccessful();
+        $this->assertNull($product->fresh()->body_html_it);
+        $this->assertSame($html, $product->fresh()->body_html);
+    }
+
     public function test_dashboard_clears_empty_html_without_replacing_full_catalog_entry(): void
     {
         Http::preventStrayRequests();

@@ -14,6 +14,7 @@ import {
     Tags,
     Users,
     UserRoundSearch,
+    Wrench,
 } from '@lucide/vue';
 import AppLogoIcon from '@/components/AppLogoIcon.vue';
 import NavFooter from '@/components/NavFooter.vue';
@@ -72,6 +73,7 @@ const mainNavItems: NavItem[] = [
     { title: 'Statistiche', href: '/configuration-statistics', icon: Activity },
     { title: 'Visitatori', href: '/visitor-statistics', icon: UserRoundSearch },
     { title: 'Assistente WhatsApp', href: '/dashboard/whatsapp', icon: MessageCircle },
+    { title: 'Utility', href: '/dashboard/utility', icon: Wrench },
     { title: 'AutoGenesi · Bozze', href: '/autogenesi', icon: PackageSearch },
 ];
 

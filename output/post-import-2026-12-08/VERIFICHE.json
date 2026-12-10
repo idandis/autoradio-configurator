@@ -1,0 +1,30 @@
+{
+  "requested_products": 159,
+  "requested_descriptions": 157,
+  "requested_titles": 39,
+  "additional_local_descriptions": 6,
+  "additional_local_titles": 2,
+  "local_incomplete_descriptions_completed": 40,
+  "local_products": {
+    "screen": 462,
+    "camera": 118,
+    "speaker": 18
+  },
+  "missing_local_translations": 0,
+  "requested_vehicle_images": 14,
+  "additional_body_generation_images": 5,
+  "upload_images": 19,
+  "missing_local_vehicle_images_outside_request": [
+    {
+      "brand": "BMW",
+      "model": "Serie 2",
+      "years": "2011–2020"
+    }
+  ],
+  "spanish_sources_unchanged": true,
+  "requested_html_tags_and_numeric_sequences_preserved": true,
+  "tests_passed": 30,
+  "assertions": 2875,
+  "upload_files": 33,
+  "zip_matches_workspace": true
+}

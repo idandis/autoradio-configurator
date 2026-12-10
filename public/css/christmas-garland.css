@@ -1,0 +1,136 @@
+.christmas-garland {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    display: flex;
+    height: 32px;
+    pointer-events: none;
+}
+
+.christmas-garland__swag {
+    position: relative;
+    flex: 1;
+    height: clamp(58px, 6vw, 84px);
+    box-sizing: border-box;
+    border-bottom: 9px solid #18583d;
+    border-radius: 0 0 50% 50% / 0 0 100% 100%;
+}
+
+.christmas-garland__swag::before {
+    position: absolute;
+    inset: 0 0 -4px;
+    border-bottom: 10px dotted #32865a;
+    border-radius: inherit;
+    content: "";
+}
+
+.christmas-garland__bulb {
+    position: absolute;
+    width: 9px;
+    height: 13px;
+    border-radius: 45% 45% 55% 55%;
+    background: currentColor;
+    box-shadow: 0 0 7px currentColor;
+    animation: christmas-garland-twinkle 4s ease-in-out infinite;
+}
+
+.christmas-garland__bulb:nth-child(1) { top: 73%; left: 13%; color: #ff5269; }
+.christmas-garland__bulb:nth-child(2) { top: 100%; left: 35%; color: #ffd35a; animation-delay: -1s; }
+.christmas-garland__bulb:nth-child(3) { top: 100%; right: 35%; color: #52dcff; animation-delay: -2s; }
+.christmas-garland__bulb:nth-child(4) { top: 73%; right: 13%; color: #b98aff; animation-delay: -3s; }
+.christmas-garland__swag:nth-child(even) .christmas-garland__bulb { animation-direction: reverse; }
+
+.christmas-holly {
+    position: fixed;
+    inset-block: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    width: 52px;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.christmas-holly::before {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 5px;
+    background: linear-gradient(90deg, #123f2c, #32865a);
+    content: "";
+}
+
+.christmas-holly__sprig {
+    position: relative;
+    flex: 1;
+    transform: translateY(var(--offset)) rotate(var(--tilt));
+    transform-origin: left center;
+}
+
+.christmas-holly--left { left: 0; transform-origin: left center; }
+.christmas-holly--right { right: 0; transform: scaleX(-1); }
+
+.christmas-holly__leaf {
+    position: absolute;
+    left: 4px;
+    top: calc(50% - 9px);
+    width: var(--length);
+    height: 18px;
+    transform-origin: left center;
+    transform: rotate(var(--angle));
+    background: linear-gradient(175deg, hsl(var(--hue) 47% 32%) 45%, #70aa63 49%, hsl(var(--hue) 60% 19%) 54%);
+    clip-path: polygon(0 50%, 14% 27%, 19% 34%, 34% 10%, 40% 22%, 58% 2%, 62% 17%, 100% 50%, 65% 82%, 58% 100%, 41% 78%, 34% 91%, 19% 66%, 14% 73%);
+}
+
+.christmas-holly__berries {
+    position: absolute;
+    top: 50%;
+    left: 8px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #d63545;
+    box-shadow: -4px 5px #a71c38, 4px 5px #bc2440;
+}
+
+.christmas-holly__light {
+    position: absolute;
+    top: calc(50% - 26px + var(--y));
+    left: var(--x);
+    width: 6px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 7px currentColor;
+    animation: christmas-garland-twinkle 4s ease-in-out infinite;
+}
+
+.christmas-holly--right .christmas-holly__light { animation-direction: reverse; }
+
+@keyframes christmas-garland-twinkle {
+    0%, 15%, 100% { opacity: 0.25; box-shadow: 0 0 0 currentColor; }
+    50%, 65% { opacity: 1; box-shadow: 0 0 7px currentColor; }
+}
+
+@media (max-width: 700px) {
+    .christmas-garland__swag:nth-child(n + 4) { display: none; }
+    .christmas-holly--left { transform: scaleX(0.55); }
+    .christmas-holly--right { right: -12px; transform: scaleX(-0.55); }
+}
+
+@media (max-height: 850px) {
+    .christmas-holly__sprig:nth-child(n + 15) { display: none; }
+}
+
+@media (max-height: 640px) {
+    .christmas-holly__sprig:nth-child(n + 12) { display: none; }
+}
+
+@media (max-height: 480px) {
+    .christmas-holly__sprig:nth-child(n + 9) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .christmas-garland__bulb,
+    .christmas-holly__light { animation: none; }
+}

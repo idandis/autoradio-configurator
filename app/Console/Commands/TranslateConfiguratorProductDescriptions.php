@@ -89,7 +89,10 @@ class TranslateConfiguratorProductDescriptions extends Command
 
     private function normalizeSource(string $html): string
     {
-        return trim(str_replace(["\u{00A0}", "\r\n"], [' ', "\n"], $html));
+        $html = str_replace(["\u{00A0}", "\r\n"], [' ', "\n"], $html);
+        $blocks = 'ul|ol|li|p|div|h[1-6]|hr|br|meta|table|thead|tbody|tr|td|th|blockquote|section|article';
+        $html = preg_replace('/(<\/?(?:'.$blocks.')\b[^>]*>)\s+(?=<)/iu', '$1', $html);
+        return trim((string) preg_replace('/\s+(?=<\/?(?:'.$blocks.')\b)/iu', '', $html));
     }
 
     private function translateBatch(array $products, string $locale): array

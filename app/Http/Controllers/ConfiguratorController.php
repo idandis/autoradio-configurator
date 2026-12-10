@@ -344,13 +344,22 @@ class ConfiguratorController extends Controller
 
                 return collect($vehicleImageResolver->vehicleEntries($vehicle['brand'], $vehicle['model']))
                     ->contains(fn (array $entry) => Str::slug($entry['brand']) === Str::slug($data['brand'])
-                        && Str::slug($entry['model']) === Str::slug($data['model'])
+                        && $this->pickerModelKey($entry['brand'], $entry['model']) === $this->pickerModelKey($data['brand'], $data['model'])
                         && $product->supportsVehicleYear($entry['brand'], $entry['model'], (int) $data['year'])
                     );
             })
             ->values();
 
         return response()->json(['products' => $this->screenOptions($products)]);
+    }
+
+    private function pickerModelKey(string $brand, string $model): string
+    {
+        if (Str::slug($brand) === 'toyota' && preg_match('/^land[\s-]*cruiser\b/i', trim($model))) {
+            return 'land-cruiser';
+        }
+
+        return Str::slug($model);
     }
 
     public function universalScreens(Request $request): JsonResponse
@@ -408,7 +417,7 @@ class ConfiguratorController extends Controller
 
                 return collect($vehicleImageResolver->vehicleEntries($vehicle['brand'], $vehicle['model']))
                     ->contains(fn (array $entry) => Str::slug($entry['brand']) === Str::slug($data['brand'])
-                        && Str::slug($entry['model']) === Str::slug($data['model'])
+                        && $this->pickerModelKey($entry['brand'], $entry['model']) === $this->pickerModelKey($data['brand'], $data['model'])
                     );
             })
             ->values();
