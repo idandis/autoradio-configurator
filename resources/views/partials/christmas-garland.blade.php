@@ -10,7 +10,7 @@
     @foreach (['left', 'right'] as $side)
         <div class="christmas-holly christmas-holly--{{ $side }}">
             @for ($sprig = 0; $sprig < 18; $sprig++)
-                <div class="christmas-holly__sprig" style="--offset: {{ mt_rand(-9, 9) }}px; --tilt: {{ mt_rand(-13, 13) }}deg; --phase: -{{ mt_rand(0, 40) }}00ms;">
+                <div class="christmas-holly__sprig" style="--offset: {{ mt_rand(-9, 9) }}px; --tilt: {{ mt_rand(-13, 13) }}deg; --phase: {{ mt_rand(-4000, 0) }}ms;">
                     @foreach ([-58, -32, -4, 27, 55] as $angle)
                         <span class="christmas-holly__leaf" style="--angle: {{ $angle + mt_rand(-8, 8) }}deg; --length: {{ mt_rand(30, 48) }}px; --hue: {{ mt_rand(131, 157) }};"></span>
                     @endforeach

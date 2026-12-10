@@ -108,7 +108,7 @@
 .christmas-holly--right .christmas-holly__light { animation-direction: reverse; }
 
 @keyframes christmas-garland-twinkle {
-    0%, 15%, 100% { opacity: 0.25; box-shadow: 0 0 0 currentColor; }
+    0%, 15%, 100% { opacity: 0.18; box-shadow: 0 0 0 currentColor; }
     50%, 65% { opacity: 1; box-shadow: 0 0 7px currentColor; }
 }
 
