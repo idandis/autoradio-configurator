@@ -33,6 +33,7 @@ class StockProductsTest extends TestCase
         ])->assertOk();
         $stock = StockProduct::firstOrFail();
         $this->assertSame($v->id, StockProduct::publicProducts()->first()['discountVariantId']);
+        $this->assertSame(10000, StockProduct::publicProducts()->first()['christmasDiscountCents']);
         $this->assertSame(399.0, StockProduct::publicProducts()->first()['price']);
         $this->patchJson(route('stock-products.update', $stock), ['discount_variant_id' => $other->id])->assertUnprocessable();
         $v->delete();
@@ -99,7 +100,7 @@ class StockProductsTest extends TestCase
             $this->get('https://'.$host.'/')->assertInertia(fn (Assert $page) => $page
                 ->component('ItalianHome')->where('homeBeta', true)->where('locale', 'it')
                 ->missing('vehicleCompatibility')->missing('vehicleImageMappings')->missing('installationZones')->missing('translations'))
-                ->assertSee('<link rel="preload" as="image" href="/images/home-beta/hero.webp" fetchpriority="high">', false);
+                ->assertSee('<link rel="preload" as="image" href="/images/home-beta/hero-natale.webp" fetchpriority="high">', false);
             $this->get('https://'.$host.'/configurator')->assertInertia(fn (Assert $page) => $page->missing('homeBeta'));
             $this->get('https://'.$host.'/?form=autoradio')->assertInertia(fn (Assert $page) => $page->missing('homeBeta'));
         }

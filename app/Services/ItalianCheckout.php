@@ -170,7 +170,7 @@ class ItalianCheckout
         $subtotal = array_sum(array_column($lines, 'total_amount'));
         $importAmount += array_sum(array_column($lines, 'import_total_amount'));
         $promotions = $locale === 'it' && Schema::hasTable('stock_products')
-            ? StockProduct::where('quantity', '>', 0)->whereIn('product_handle', array_column($lines, 'product_handle'))->get()->keyBy('product_handle')
+            ? StockProduct::with('product')->where('quantity', '>', 0)->whereIn('product_handle', array_column($lines, 'product_handle'))->get()->keyBy('product_handle')
             : collect();
         $promotions = $promotions->filter(fn ($promotion) => collect($lines)->contains(fn ($line) => $line['product_handle'] === $promotion->product_handle && $promotion->appliesTo($line['variant_key'])));
         // Same automatic tiers already shown by the configurator, calculated in cents.
@@ -179,9 +179,18 @@ class ItalianCheckout
             $labels = [];
             foreach ($lines as $line) {
                 $promotion = $promotions->get($line['product_handle']);
-                $percentage = $promotion?->appliesTo($line['variant_key']) ? (int) $promotion->discount_percent : 0;
+                if (! $promotion?->appliesTo($line['variant_key'])) {
+                    continue;
+                }
+                $percentage = (int) $promotion->discount_percent;
                 $discount += intdiv($line['total_amount'] * $percentage + 50, 100);
                 if ($percentage > 0) $labels[] = ($locale === 'es' ? 'Oferta ' : 'Offerta ').$percentage.'%';
+                $gift = $promotion->christmasDiscountCents();
+                $unitOffer = $line['unit_amount'] - intdiv($line['unit_amount'] * $percentage + 50, 100);
+                if ($gift > 0 && $unitOffer - $gift >= 50) {
+                    $discount += $gift * $line['quantity'];
+                    $labels[] = 'Regalo di Natale';
+                }
             }
             $label = $labels ? implode(' + ', array_unique($labels)) : null;
         } elseif (! empty($customDiscount['items'])) {

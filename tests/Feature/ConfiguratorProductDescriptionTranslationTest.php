@@ -18,6 +18,8 @@ class ConfiguratorProductDescriptionTranslationTest extends TestCase
         Http::preventStrayRequests();
         config(['services.openai.api_key' => null]);
         $items = json_decode(file_get_contents(base_path('tests/Fixtures/post-import-2026-12-08.json')), true, 512, JSON_THROW_ON_ERROR);
+        $items = array_merge($items, json_decode(file_get_contents(base_path('tests/Fixtures/post-import-2026-12-11.json')), true, 512, JSON_THROW_ON_ERROR));
+        $items = collect($items)->unique('handle')->values()->all();
         $catalogs = [];
         foreach (['screen', 'camera'] as $category) {
             foreach (['titles', 'descriptions'] as $kind) {

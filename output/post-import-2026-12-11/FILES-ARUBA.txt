@@ -1,0 +1,16 @@
+resources/data/screen-titles-it.json
+resources/data/screen-titles-en.json
+resources/data/screen-descriptions-it.json
+resources/data/screen-descriptions-en.json
+resources/data/camera-titles-it.json
+resources/data/camera-titles-en.json
+resources/data/camera-descriptions-it.json
+resources/data/camera-descriptions-en.json
+resources/data/speaker-titles-it.json
+resources/data/speaker-titles-en.json
+resources/data/speaker-descriptions-it.json
+resources/data/speaker-descriptions-en.json
+app/Console/Commands/TranslateConfiguratorProductDescriptions.php
+public/images/vehicles-dark/hyundai-tucson-ix35-2018-2020.webp
+public/images/vehicles-dark/toyota-land-cruiser-prado-2004-2009.webp
+public/images/vehicles-dark/chevrolet-aveo-2-sonic-t300-2011-2015.webp

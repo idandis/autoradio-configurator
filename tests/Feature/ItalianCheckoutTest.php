@@ -22,7 +22,7 @@ class ItalianCheckoutTest extends TestCase
         $service = app(ItalianCheckout::class);
         $item = ['type' => 'variant', 'id' => $v->id, 'quantity' => 2];
         $this->assertSame(39200, $service->quote([$item], false, 'es')['total_amount']);
-        $this->assertSame(16000, $service->quote([array_replace($item, ['quantity' => 1])])['total_amount']);
+        $this->assertSame(6000, $service->quote([array_replace($item, ['quantity' => 1])])['total_amount']);
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         $service->quote([$item]);
     }
@@ -36,7 +36,7 @@ class ItalianCheckoutTest extends TestCase
             'discount_variant_key' => \App\Models\StockProduct::variantKey($v),
         ]);
         $service = app(ItalianCheckout::class);
-        $this->assertSame(12000, $service->quote([
+        $this->assertSame(32000, $service->quote([
             ['type' => 'variant', 'id' => $v->id, 'quantity' => 2],
             ['type' => 'variant', 'id' => $other->id, 'quantity' => 1],
         ])['discount_amount']);
@@ -56,11 +56,11 @@ class ItalianCheckoutTest extends TestCase
         $service = app(ItalianCheckout::class);
         $custom = ['code' => 'OTHER', 'type' => 'percentage', 'value' => 9000];
         $quote = $service->quote($items, false, 'it', $custom);
-        $this->assertSame(36000, $quote['discount_amount']);
-        $this->assertSame(124000, $quote['total_amount']);
-        $this->assertSame('Offerta 30%', $quote['discount_label']);
+        $this->assertSame(56000, $quote['discount_amount']);
+        $this->assertSame(104000, $quote['total_amount']);
+        $this->assertSame('Offerta 30% + Regalo di Natale', $quote['discount_label']);
         $stock->update(['discount_percent' => 20]);
-        $this->assertSame(24000, $service->quote($items)['discount_amount']);
+        $this->assertSame(44000, $service->quote($items)['discount_amount']);
         $stock->update(['discount_percent' => 0]);
         $this->assertSame(0, $service->quote($items, false, 'it', $custom)['discount_amount']);
         $stock->update(['quantity' => 0]);

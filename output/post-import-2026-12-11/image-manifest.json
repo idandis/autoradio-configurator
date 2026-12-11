@@ -1,0 +1,29 @@
+[
+  {
+    "file": "public/images/vehicles-dark/hyundai-tucson-ix35-2018-2020.webp",
+    "source": "public/images/vehicles-dark/hyundai-tucson-2015-2018.webp",
+    "method": "reuse",
+    "size": [
+      1536,
+      1024
+    ]
+  },
+  {
+    "file": "public/images/vehicles-dark/toyota-land-cruiser-prado-2004-2009.webp",
+    "source": "public/images/vehicles-dark/toyota-prado-2002-2009.webp",
+    "method": "reuse",
+    "size": [
+      1536,
+      1024
+    ]
+  },
+  {
+    "file": "public/images/vehicles-dark/chevrolet-aveo-2-sonic-t300-2011-2015.webp",
+    "source": "/Users/pollong/.codex/generated_images/01a1a6b8-0380-70a1-9930-8eea033471a6/exec-f6e4fe5f-83a2-43a6-ab58-53a36ceb75d1.png",
+    "method": "imagegen built-in",
+    "size": [
+      1536,
+      1024
+    ]
+  }
+]

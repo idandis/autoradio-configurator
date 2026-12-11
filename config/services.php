@@ -54,7 +54,7 @@ return [
     'openai' => [
         'api_key' => env('OPENAI_API_KEY'),
         'image_model' => env('OPENAI_IMAGE_MODEL', 'gpt-image-2.6-sunburst'),
-        'text_model' => env('OPENAI_TEXT_MODEL', 'gpt-5-mini'),
+        'text_model' => env('OPENAI_TEXT_MODEL', 'gpt-5.4-mini'),
     ],
 
 ];

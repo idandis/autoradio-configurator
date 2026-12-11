@@ -15,6 +15,9 @@ class VehicleImageGeneratorTest extends TestCase
     {
         $resolver = app(\App\Services\VehicleImageResolver::class);
         foreach ([
+            ['HYUNDAI', 'Tucson IX35', 2018, 2020, 'hyundai-tucson-ix35-2018-2020.webp'],
+            ['TOYOTA', 'Land cruiser prado', 2004, 2009, 'toyota-land-cruiser-prado-2004-2009.webp'],
+            ['CHEVROLET', 'Aveo 2 sonic T300', 2011, 2015, 'chevrolet-aveo-2-sonic-t300-2011-2015.webp'],
             ['TOYOTA', 'Celica', 2000, 2005, 'toyota-celica-2000-2005.webp'],
             ['BMW', 'Serie 5', 2005, 2010, 'bmw-serie-5-2005-2010.webp'],
             ['BMW', 'Serie 3', 1993, 1999, 'bmw-serie-3-1993-1999.webp'],

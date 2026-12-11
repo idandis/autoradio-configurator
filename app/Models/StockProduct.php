@@ -29,6 +29,11 @@ class StockProduct extends Model
         return ! $this->discount_variant_key || $this->discount_variant_key === $variantKey;
     }
 
+    public function christmasDiscountCents(): int
+    {
+        return $this->discount_percent > 0 && $this->product?->category === 'screen' ? 10000 : 0;
+    }
+
     public function product(): BelongsTo
     {
         return $this->belongsTo(ConfiguratorProduct::class, 'product_handle', 'handle');
@@ -46,6 +51,7 @@ class StockProduct extends Model
                 'id' => $stock->product->id,
                 'handle' => $stock->product_handle,
                 'discountPercent' => $stock->discount_percent ?? 0,
+                'christmasDiscountCents' => $stock->christmasDiscountCents(),
                 'singleQuantity' => $stock->discount_percent > 0 && $stock->product->variants->count() <= 1,
                 'discountVariantId' => $stock->discount_variant_key ? ($stock->discountVariant()?->id ?? -1) : null,
                 'variantTitle' => $stock->discountVariant()?->option_value ?: $stock->discountVariant()?->title,

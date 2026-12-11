@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import PromotionPrice from '@/components/PromotionPrice.vue';
+import { christmasGiftCents } from '@/lib/promotion-price';
 import { Bluetooth, ChevronRight, Headphones, Music2, Navigation, PackageCheck, Search, ShieldCheck, Truck, Wrench } from '@lucide/vue';
 
-type Product = { id: number; title: string; category: 'screen' | 'camera' | 'speaker' | 'accessory'; image: string | null; price: number | null; discountPercent: number; variantTitle?: string | null };
+type Product = { id: number; title: string; category: 'screen' | 'camera' | 'speaker' | 'accessory'; image: string | null; price: number | null; discountPercent: number; christmasDiscountCents?: number; variantTitle?: string | null };
 const props = defineProps<{ products: Product[] }>();
 const emit = defineEmits<{ select: [product: Product] }>();
 const all = ref(false);
@@ -51,10 +52,15 @@ const benefits = [
                 <div v-if="products.length" id="stock-grid" class="home-stock-grid">
                     <button v-for="product in products" :key="product.id" type="button" class="home-product" @click="emit('select', product)">
                         <span class="home-stock-badge"><PackageCheck :size="25" /><span class="home-copy-full">PRONTA CONSEGNA</span><span class="home-copy-short">RAPIDA</span><Truck :size="26" class="home-truck" /></span>
-                        <div class="home-product-image"><span v-if="product.discountPercent > 0" class="home-discount-badge">-{{ product.discountPercent }}%</span><img v-if="product.image" :src="product.image" :alt="product.title" loading="lazy" /><PackageCheck v-else :size="68" class="text-neutral-600" /></div>
+                        <div class="home-product-image">
+                            <span v-if="product.discountPercent > 0" class="home-discount-badge">-{{ product.discountPercent }}%</span>
+                            <img v-if="product.image" :src="product.image" :alt="product.title" loading="lazy" />
+                            <PackageCheck v-else :size="68" class="text-neutral-600" />
+                            <span v-if="product.image && product.price !== null && christmasGiftCents(product.price, product.discountPercent, product.christmasDiscountCents ?? 0)" class="home-gift-bow" aria-hidden="true">🎀</span>
+                        </div>
                         <div class="home-product-title"><h3 :title="product.title">{{ product.title }}</h3><ChevronRight :size="23" /></div>
                         <p v-if="product.variantTitle" class="home-product-price">{{ product.variantTitle }}</p>
-                        <p v-if="product.price !== null" class="home-product-price"><span v-if="!product.discountPercent && !product.variantTitle">Da </span><PromotionPrice :price="product.price" :percentage="product.discountPercent" /></p>
+                        <p v-if="product.price !== null" class="home-product-price"><span v-if="!product.discountPercent && !product.variantTitle">Da </span><PromotionPrice :price="product.price" :percentage="product.discountPercent" :christmas-discount-cents="product.christmasDiscountCents" /></p>
                         <div class="home-product-rule"><span></span></div>
                     </button>
                 </div>
@@ -75,6 +81,16 @@ const benefits = [
 @media(prefers-reduced-motion:reduce){.home-path,.home-product,.home-cta{transition:none}.home-path:hover,.home-product:hover,.home-cta:hover{transform:none}}
 .home-product-image{position:relative}.home-discount-badge{position:absolute;top:8px;right:0;z-index:1;background:#facc15;color:#121212;font-size:18px;font-weight:800;line-height:1;padding:8px 10px;border-radius:7px;white-space:nowrap}
 @media(max-width:767px){.home-product-price{font-size:clamp(11px,3.5vw,15px)}}
+.home-gift-bow {
+    position: absolute;
+    bottom: 10%;
+    left: 10%;
+    font-size: clamp(24px, 5vw, 40px);
+    line-height: 1;
+    filter: drop-shadow(0 2px 3px #0009);
+    pointer-events: none;
+}
+
 @media (min-width: 768px) {
     .home-hero-image--christmas {
         inset: 0 0 0 auto;

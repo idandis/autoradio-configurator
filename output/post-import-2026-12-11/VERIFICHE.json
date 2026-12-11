@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-11",
+  "requested_products": 6,
+  "requested_titles_it_en": 6,
+  "requested_descriptions_it_en": 6,
+  "additional_local_descriptions_completed": 4,
+  "local_products": 604,
+  "descriptions_by_category": {
+    "screen": 468,
+    "camera": 118,
+    "speaker": 18
+  },
+  "missing_titles": 0,
+  "missing_descriptions": 0,
+  "spanish_originals_unchanged": true,
+  "new_translation_nodes": 376,
+  "html_tags_and_numbers_preserved": true,
+  "catalog_json_files_valid": 12,
+  "requested_webp_valid": 3,
+  "imagegen_new": 1,
+  "images_reused": 2,
+  "upload_files": 16,
+  "tests": {
+    "passed": 30,
+    "assertions": 2922
+  },
+  "remaining_unrelated_images": [
+    "BMW Serie 2 2011–2020"
+  ]
+}

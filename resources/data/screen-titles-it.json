@@ -1069,7 +1069,7 @@
     },
     "pantalla-android-10-para-volkswagen-beetle-2011-2019-con-carplay-gps-y-control-volante": {
         "source": "Pantalla Android 10\" para Volkswagen Beetle 2011–2019 con CarPlay, GPS y Control Volante",
-        "translation": "Display Android 10” per Volkswagen Beetle 2011–2019 con CarPlay, GPS e comandi al volante"
+        "translation": "Schermo Android 10\" per Volkswagen Beetle 2011–2019 con CarPlay, GPS e comandi al volante"
     },
     "pantalla-android-10-qled-multimedia-con-carplay-y-android-auto-inalambrico-gps-y-dsp-para-toyota-avensis-2015-2018": {
         "source": "Pantalla Android 10” QLED Multimedia con CarPlay y Android Auto inalámbrico, GPS y DSP – para Toyota Avensis 2015-2018",
@@ -1874,5 +1874,25 @@
     "nissan-x-trail-2014-2021-ae-1005013383643021": {
         "source": "Unidad Android 10.1\" Doble DIN para Nissan X-Trail 2014-2021",
         "translation": "Unità Android 10.1\" doppio DIN per Nissan X-Trail 2014-2021"
+    },
+    "autoradio-android-13-1-2-din-para-fiat-ducato-2005-2025": {
+        "source": "Autoradio Android 13.1\" 2 Din para Fiat Ducato 2005-2025",
+        "translation": "Autoradio Android 13.1\" 2 Din per Fiat Ducato 2005-2025"
+    },
+    "chevrolet-aveo-2-sonic-t300-2011-2015-ae-1005009051426237": {
+        "source": "Pantalla 9\" Doble DIN para Chevrolet Aveo 2011-2015",
+        "translation": "Schermo 9\" Doppio DIN per Chevrolet Aveo 2011-2015"
+    },
+    "honda-civic-1995-2001-ae-1005010073197393": {
+        "source": "Radio Android 9'' Doble DIN para Honda Civic 1995-2001",
+        "translation": "Autoradio Android 9'' Doppio DIN per Honda Civic 1995-2001"
+    },
+    "hyundai-tucson-ix35-2018-2020-ae-1005007618408295": {
+        "source": "Pantalla 9\" Doble DIN Android para Hyundai Tucson 2018-2020",
+        "translation": "Schermo 9\" Doppio DIN Android per Hyundai Tucson 2018-2020"
+    },
+    "toyota-land-cruiser-prado-2004-2009-ae-1005009225098303": {
+        "source": "Pantalla 9\" Doble DIN Android para Land Cruiser Prado 2004-2009",
+        "translation": "Schermo 9\" Doppio DIN Android per Land Cruiser Prado 2004-2009"
     }
 }

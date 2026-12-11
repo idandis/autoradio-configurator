@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { modelName } from '@/lib/vehicle-transform';
+import { christmasGiftCents } from '@/lib/promotion-price';
 import { statisticSessionUuid, statisticReferrer, trackVisitorEntry } from '@/lib/visitorStatistics';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
@@ -163,8 +164,8 @@ type VehicleImageMapping = {
 const props = defineProps<{
     locale: 'es' | 'it' | 'en';
     homeBeta?: boolean;
-    promotionProducts?: Array<{ id: number; discountPercent: number; discountVariantId: number | null; singleQuantity: boolean }>;
-    stockProducts?: Array<{ id: number; title: string; category: 'screen' | 'camera' | 'speaker' | 'accessory'; image: string | null; price: number | null; discountPercent: number }>;
+    promotionProducts?: Array<{ id: number; discountPercent: number; christmasDiscountCents?: number; discountVariantId: number | null; singleQuantity: boolean }>;
+    stockProducts?: InstanceType<typeof HomeBetaContent>['$props']['products'];
     italianCheckoutEnabled?: boolean;
     italianCheckoutIsTest?: boolean;
     translations: TranslationTree;
@@ -3192,13 +3193,19 @@ const setProductDiscount = (key: string, field: 'code' | 'kind' | 'value', value
 };
 const selectedProductDiscounts = computed(() => discountProducts.value.flatMap((p) => {
     const promotion = promotionForProduct(p.productId, p.type === 'variant' ? p.id : null);
+    const cents = Math.round(p.price * 100) * p.quantity;
+    const gift = promotion ? christmasGiftCents(p.price, promotion.discountPercent, promotion.christmasDiscountCents ?? 0) : 0;
+    if (promotion && gift > 0) {
+        const value = Math.floor((cents * promotion.discountPercent + 50) / 100) + gift * p.quantity;
+        const label = `${promotion.discountPercent}% + ${euroFormatter.value.format(gift * p.quantity / 100)}`;
+        return [{ ...p, code: 'Offerta e Regalo di Natale', kind: 'fixed' as const, label, value, amount: value / 100 }];
+    }
     const d = hasPromotions.value
         ? (promotion && promotion.discountPercent > 0 ? { code: 'Offerta', kind: 'percentage' as const, value: String(promotion.discountPercent) } : null)
         : productDiscounts.value[p.key];
     if (!d?.code.trim()) return [];
     const value = Math.round(Number(d.value.replace(',', '.')) * 100);
     if (!Number.isFinite(value) || value < 1 || value > (d.kind === 'fixed' ? 99999999 : 10000)) return [];
-    const cents = Math.round(p.price * 100) * p.quantity;
     const amount = d.kind === 'fixed' ? Math.min(cents, value) : Math.floor((cents * value + 5000) / 10000);
     if (amount <= 0) return [];
     const label = d.kind === 'fixed' ? euroFormatter.value.format(amount / 100) : `${value / 100}%`;
@@ -4514,7 +4521,7 @@ watch(
                 <img v-if="stockChoice.image" :src="stockChoice.image" :alt="stockChoice.title" class="h-48 w-full object-contain" />
                 <h2 class="mt-4 text-xl font-semibold">{{ stockChoice.title }}</h2>
                 <label class="mt-4 block text-sm">Variante<select v-model="stockChoiceKey" class="mt-2 block w-full rounded-lg border border-neutral-600 bg-neutral-900 p-3"><option v-for="choice in props.stockChoices" :key="choice.key" :value="choice.key">{{ choice.variantTitle || choice.title }} · {{ euroFormatter.format(choice.price) }}</option></select></label>
-                <p class="mt-3 text-lg"><PromotionPrice :price="stockChoice.price" :percentage="promotionForProduct(stockChoice.productId, stockChoice.variantId)?.discountPercent" :locale="props.locale" /></p>
+                <p class="mt-3 text-lg"><PromotionPrice :price="stockChoice.price" :percentage="promotionForProduct(stockChoice.productId, stockChoice.variantId)?.discountPercent" :christmas-discount-cents="promotionForProduct(stockChoice.productId, stockChoice.variantId)?.christmasDiscountCents" :locale="props.locale" /></p>
                 <button type="button" class="mt-4 rounded-lg bg-emerald-600 px-5 py-3 font-semibold" @click="addStockChoice">Aggiungi al carrello</button>
             </section>
             <div class="mb-8">
@@ -4892,7 +4899,7 @@ watch(
                                             <div class="flex items-start justify-between gap-3">
                                                 <div class="min-w-0">
                                                     <p class="truncate font-semibold text-white">{{ displayVariantTitle(singleScreenChoice(vehicle)!.title) }}</p>
-                                                    <p class="mt-1 text-lg font-bold text-amber-400"><PromotionPrice :price="singleScreenChoice(vehicle)!.price" :percentage="promotionForProduct(vehicle.id, singleScreenChoice(vehicle)!.id)?.discountPercent" :locale="props.locale" /></p>
+                                                    <p class="mt-1 text-lg font-bold text-amber-400"><PromotionPrice :price="singleScreenChoice(vehicle)!.price" :percentage="promotionForProduct(vehicle.id, singleScreenChoice(vehicle)!.id)?.discountPercent" :christmas-discount-cents="promotionForProduct(vehicle.id, singleScreenChoice(vehicle)!.id)?.christmasDiscountCents" :locale="props.locale" /></p>
                                                 </div>
                                                 <div v-if="(isScreenChoiceSelected(singleScreenChoice(vehicle)!)) && !singleQuantity(`screen:${singleScreenChoice(vehicle)!.id}`)" class="flex shrink-0 items-center gap-1.5">
                                                     <input type="number" min="1" inputmode="numeric" class="h-11 w-14 rounded-lg border border-neutral-600 bg-black px-1 text-center text-lg font-bold text-white outline-none focus:border-emerald-400" :value="cartQuantity(`screen:${singleScreenChoice(vehicle)!.id}`)" @change="setCartQuantityFromInput(`screen:${singleScreenChoice(vehicle)!.id}`, $event)" />
@@ -4912,7 +4919,7 @@ watch(
                                             <p class="text-xs font-semibold uppercase tracking-wider text-emerald-400">{{ funnelCopy.selected }}</p>
                                             <div v-for="choice in selectedScreensForVehicle(vehicle)" :key="choice.id" class="mt-2 flex items-center justify-between gap-3">
                                                 <span class="min-w-0 truncate font-semibold text-white">{{ displayVariantTitle(choice.title) }}</span>
-                                                <span class="shrink-0 font-bold text-emerald-300"><PromotionPrice :price="choice.price" :percentage="promotionForProduct(vehicle.id, choice.id)?.discountPercent" :locale="props.locale" /> × {{ cartQuantity(`screen:${choice.id}`) }}</span>
+                                                <span class="shrink-0 font-bold text-emerald-300"><PromotionPrice :price="choice.price" :percentage="promotionForProduct(vehicle.id, choice.id)?.discountPercent" :christmas-discount-cents="promotionForProduct(vehicle.id, choice.id)?.christmasDiscountCents" :locale="props.locale" /> × {{ cartQuantity(`screen:${choice.id}`) }}</span>
                                             </div>
                                             <button type="button" class="mt-4 w-full rounded-lg border border-emerald-400 px-4 py-2.5 font-semibold text-emerald-300 transition hover:bg-emerald-400 hover:text-black" @click="openVariantPicker(vehicle)">
                                                 {{ funnelCopy.change }}
@@ -4930,7 +4937,7 @@ watch(
                                             >
                                                 <button type="button" class="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" @click="toggleScreenChoiceInCart(choice)">
                                                     <span class="min-w-0 truncate text-sm font-semibold text-white">{{ displayVariantTitle(choice.title) }}</span>
-                                                    <span class="shrink-0 whitespace-nowrap text-sm font-bold" :class="isScreenChoiceSelected(choice) ? 'text-emerald-300' : 'text-amber-400'"><PromotionPrice :price="choice.price" :percentage="promotionForProduct(vehicle.id, choice.id)?.discountPercent" :locale="props.locale" /></span>
+                                                    <span class="shrink-0 whitespace-nowrap text-sm font-bold" :class="isScreenChoiceSelected(choice) ? 'text-emerald-300' : 'text-amber-400'"><PromotionPrice :price="choice.price" :percentage="promotionForProduct(vehicle.id, choice.id)?.discountPercent" :christmas-discount-cents="promotionForProduct(vehicle.id, choice.id)?.christmasDiscountCents" :locale="props.locale" /></span>
                                                 </button>
                                                 <div v-if="(isScreenChoiceSelected(choice)) && !singleQuantity(`screen:${choice.id}`)" class="flex shrink-0 items-center gap-1">
                                                     <button type="button" class="h-7 w-7 rounded border border-neutral-600 bg-black text-sm" @click="setCartQuantity(`screen:${choice.id}`, cartQuantity(`screen:${choice.id}`) - 1)">−</button>
@@ -6130,7 +6137,7 @@ watch(
                                     <span v-if="choice.color" class="text-sm text-neutral-400">· {{ choice.color }}</span>
                                     <span v-if="isRecommendedScreenVariant(variantPickerVehicle, variant)" class="rounded bg-emerald-400 px-2 py-1 text-[10px] font-black uppercase text-black">{{ t('screen.recommended') }}</span>
                                 </div>
-                                <p class="mt-1 text-lg font-bold text-amber-400"><PromotionPrice :price="choice.price" :percentage="promotionForProduct(variantPickerVehicle.id, choice.id)?.discountPercent" :locale="props.locale" /></p>
+                                <p class="mt-1 text-lg font-bold text-amber-400"><PromotionPrice :price="choice.price" :percentage="promotionForProduct(variantPickerVehicle.id, choice.id)?.discountPercent" :christmas-discount-cents="promotionForProduct(variantPickerVehicle.id, choice.id)?.christmasDiscountCents" :locale="props.locale" /></p>
                             </div>
                             <button
                                 type="button"
