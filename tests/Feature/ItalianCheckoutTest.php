@@ -51,7 +51,8 @@ class ItalianCheckoutTest extends TestCase
             'locale' => 'en', 'stock_offer' => 1, 'destination' => 'GB',
         ])->assertRedirect();
         $token = basename($response->headers->get('Location'));
-        $this->get("/checkout/$token")->assertInertia(fn (Assert $page) => $page->where('checkoutLocale', 'en')->where('destination', 'GB')->where('quote.shipping_amount', 0)->where('quote.total_amount', 21500)->where('destinations.ES', 'Spain'));
+        $this->get("/checkout/$token")->assertSee('data-offer-checkout', false)->assertDontSee('/build/assets/app-v4-', false)
+            ->assertInertia(fn (Assert $page) => $page->where('checkoutLocale', 'en')->where('destination', 'GB')->where('quote.shipping_amount', 0)->where('quote.total_amount', 21500)->where('destinations.ES', 'Spain'));
         $data = [...$this->customer(session("italian_checkout_drafts.$token.quote_hash")), 'postal_code' => 'SW1A 1AA', 'province' => '', 'shipping_amount' => 0];
         $this->post("/checkout/$token", [...$data, 'country' => 'ES'])->assertSessionHasErrors('postal_code');
         $this->post("/checkout/$token", [...$data, 'country' => 'GB', 'reviewed_shipping' => 0])->assertSessionHasErrors('quote_hash');

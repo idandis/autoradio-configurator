@@ -40,7 +40,13 @@
         </script>
 
         @routes
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @if (in_array($page['component'] ?? '', ['ItalianCheckout/Checkout', 'ItalianCheckout/Payment', 'ItalianCheckout/Confirmation'], true)
+            && in_array($page['props']['checkoutLocale'] ?? '', ['en', 'es'], true))
+            <style>{!! file_get_contents(resource_path('offer-checkout/checkout.css')) !!}</style>
+            <script type="module" data-offer-checkout>{!! file_get_contents(resource_path('offer-checkout/checkout.js')) !!}</script>
+        @else
+            @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @endif
         <link rel="stylesheet" href="{{ asset('css/christmas-garland.css') }}?v=2">
         @inertiaHead
     </head>

@@ -20,6 +20,13 @@ class ItalianCheckout
         '59404535333208' => 43000,
     ];
 
+    public const ITALIAN_OFFERS = [
+        '59404687606104' => ['Nissan Juke 2011–2018', '9,7″ con telecamere 360°', '8 core · 8 GB + 128 GB · 4G LTE'],
+        '59404686786904' => ['Nissan Juke 2011–2018', '9,7″ con 4G LTE', '8 core · 8 GB + 128 GB · 4G LTE'],
+        '59404688425304' => ['Volkswagen Polo Plus 2018–2021', '9″ QLED con 4G LTE', '8 core · 4 GB + 32 GB · 4G LTE'],
+        '59404535333208' => ['Hyundai i20 2014–2018', '9″ QLED', '8 core · 4 GB + 64 GB'],
+    ];
+
     private const ENGLISH_OFFERS = [
         '59404687606104' => 'Nissan Juke 2011–2018 · 9.7″ Android stereo with 360° cameras',
         '59404686786904' => 'Nissan Juke 2011–2018 · 9.7″ Android 14 car stereo with 4G · Infiniti ESQ 2014–2019',
@@ -165,7 +172,12 @@ class ItalianCheckout
                 && StockProduct::where('product_handle', $product->handle)->where('quantity', '>', 0)->where('discount_percent', '>', 0)->exists()) {
                 throw ValidationException::withMessages(['items' => $locale === 'es' ? 'Solo puedes comprar una unidad de este producto en oferta.' : 'Questo prodotto in offerta è acquistabile in quantità massima 1.']);
             }
-            $navidad = $locale !== 'it' && $stockOffer ? self::NAVIDAD[$variant?->shopify_variant_id] ?? null : null;
+            $navidad = $stockOffer ? self::NAVIDAD[$variant?->shopify_variant_id] ?? null : null;
+            $italian = $locale === 'it' && $stockOffer;
+            if ($italian && (!$navidad || count($items) !== 1 || $item['quantity'] !== 1 || $product->category !== 'screen')) {
+                throw ValidationException::withMessages(['items' => 'Seleziona una sola autoradio in offerta.']);
+            }
+            $details = $italian ? self::ITALIAN_OFFERS[$variant->shopify_variant_id] : null;
             if ($international && (!$navidad || count($items) !== 1 || $item['quantity'] !== 1 || $product->category !== 'screen')) {
                 throw ValidationException::withMessages(['items' => 'Select one available car stereo.']);
             }
@@ -188,10 +200,10 @@ class ItalianCheckout
                 'id' => $item['id'],
                 'product_handle' => $product->handle,
                 'variant_key' => $variant ? StockProduct::variantKey($variant) : null,
-                'title' => $international ? self::ENGLISH_OFFERS[$variant->shopify_variant_id] : ($navidad
+                'title' => $details ? $details[0].' · '.$details[1] : ($international ? self::ENGLISH_OFFERS[$variant->shopify_variant_id] : ($navidad
                     ? (string) str($product->localizedTitle('es'))->before(' – 15% DTO.')->before(' – Navegador')->replace(' STOCK', '')
-                    : $product->localizedTitle($locale)),
-                'variant_title' => $international ? self::ENGLISH_VARIANTS[$variant->shopify_variant_id] : ($variant?->option_value ?: $variant?->title),
+                    : $product->localizedTitle($locale))),
+                'variant_title' => $details[2] ?? ($international ? self::ENGLISH_VARIANTS[$variant->shopify_variant_id] : ($variant?->option_value ?: $variant?->title)),
                 'sku' => $variant?->sku,
                 'quantity' => $item['quantity'],
                 'unit_amount' => $amount,
@@ -208,12 +220,12 @@ class ItalianCheckout
             : collect();
         $promotions = $promotions->filter(fn ($promotion) => collect($lines)->contains(fn ($line) => $line['product_handle'] === $promotion->product_handle && $promotion->appliesTo($line['variant_key'])));
         if (isset($navidad) && (int) $promotions->first()?->discount_percent <= 0) {
-            throw ValidationException::withMessages(['items' => $international ? 'This offer is no longer available.' : 'La oferta ya no está disponible.']);
+            throw ValidationException::withMessages(['items' => match ($locale) { 'it' => 'Offerta non più disponibile.', 'en' => 'This offer is no longer available.', default => 'La oferta ya no está disponible.' }]);
         }
         // Same automatic tiers already shown by the configurator, calculated in cents.
         if (isset($navidad)) {
             $discount = intdiv($subtotal, 2);
-            $label = $international ? 'Christmas offer · 50% off' : 'Oferta de Navidad · 50 % de descuento';
+            $label = match ($locale) { 'it' => 'Offerta di Natale · Sconto del 50%', 'en' => 'Christmas offer · 50% off', default => 'Oferta de Navidad · 50 % de descuento' };
         } elseif ($promotions->isNotEmpty()) {
             $discount = 0;
             $labels = [];
@@ -285,7 +297,7 @@ class ItalianCheckout
             'subtotal_amount' => $subtotal,
             'import_amount' => $importAmount,
             'shipping_amount' => 0,
-            ...($stockOffer ? ['international_rate' => self::INTERNATIONAL_SHIPPING] : []),
+            ...($stockOffer && $locale !== 'it' ? ['international_rate' => self::INTERNATIONAL_SHIPPING] : []),
             'discount_amount' => $discount,
             'discount_label' => $label,
             'total_amount' => $total,

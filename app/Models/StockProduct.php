@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ItalianCheckout;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Collection;
@@ -39,6 +40,19 @@ class StockProduct extends Model
         return $this->belongsTo(ConfiguratorProduct::class, 'product_handle', 'handle');
     }
 
+    private function italianOffer(): ?array
+    {
+        if ($this->discount_percent <= 0 || $this->product->category !== 'screen') return null;
+        foreach ($this->product->variants as $variant) {
+            $id = $variant->shopify_variant_id;
+            if (isset(ItalianCheckout::ITALIAN_OFFERS[$id]) && $this->appliesTo(self::variantKey($variant))) {
+                [$car, $display, $specs] = ItalianCheckout::ITALIAN_OFFERS[$id];
+                return compact('id', 'car', 'display', 'specs') + ['base' => ItalianCheckout::NAVIDAD[$id]];
+            }
+        }
+        return null;
+    }
+
     public static function publicProducts(): Collection
     {
         if (! Schema::hasTable('stock_products')) {
@@ -49,6 +63,7 @@ class StockProduct extends Model
             ->whereHas('product', fn ($q) => $q->whereIn('category', ['screen', 'camera', 'speaker', 'accessory']))
             ->orderBy('id')->get()->map(fn ($stock) => [
                 'id' => $stock->product->id,
+                'italianOffer' => $stock->italianOffer(),
                 'handle' => $stock->product_handle,
                 'discountPercent' => $stock->discount_percent ?? 0,
                 'christmasDiscountCents' => $stock->christmasDiscountCents(),

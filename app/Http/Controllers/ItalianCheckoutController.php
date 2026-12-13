@@ -26,7 +26,8 @@ class ItalianCheckoutController extends Controller
         $country = strtoupper(trim($request->string('country')->toString()));
         $international = $country !== 'ES' && isset($this->destinations()[$country])
             || ($country !== 'ES' && $request->query('lang', app()->getLocale()) === 'en');
-        $locale = $international ? 'en' : 'es';
+        $italian = in_array($request->getHost(), ['autoradioitaliano.it', 'www.autoradioitaliano.it'], true);
+        $locale = $italian ? 'it' : ($international ? 'en' : 'es');
         app()->setLocale($locale);
         $radio = \App\Models\ConfiguratorVariant::with('product')->where('shopify_variant_id', $variant)->firstOrFail();
         abort_unless($radio->product?->category === 'screen' && isset(ItalianCheckout::NAVIDAD[$variant]), 404);
@@ -69,6 +70,9 @@ class ItalianCheckoutController extends Controller
         $requestedLocale = $request->input('locale', $request->query('lang'));
         $locale = in_array($request->getHost(), ['autoradiocanario.com', 'www.autoradiocanario.com', 'config.autoradiocanario.com'], true)
             || $requestedLocale === 'es' ? 'es' : 'it';
+        if ($locale === 'it' && $request->boolean('stock_offer')) {
+            $allowCustomAmounts = false;
+        }
         if ($requestedLocale === 'en' && $request->boolean('stock_offer')) {
             $locale = 'en';
             $allowCustomAmounts = false;
@@ -78,7 +82,7 @@ class ItalianCheckoutController extends Controller
         $items = $checkout->normalizeItems($request->all(), $allowCustomAmounts, $locale);
         $discount = $checkout->normalizeDiscount($request->all(), $allowCustomAmounts, $locale);
         $importAmount = $checkout->normalizeImportAmount($request->all(), $allowCustomAmounts);
-        $stockOffer = $locale !== 'it' && $request->boolean('stock_offer');
+        $stockOffer = $request->boolean('stock_offer');
         $quote = $checkout->quote($items, locale: $locale, customDiscount: $discount, importAmount: $importAmount, stockOffer: $stockOffer);
         $drafts = $request->session()->get('italian_checkout_drafts', []);
         // Repeated clicks for the same active cart reuse the same idempotency token.
@@ -139,7 +143,7 @@ class ItalianCheckoutController extends Controller
             'unavailable' => $unavailable,
             'isTest' => ! StripePayments::live(),
             'checkoutLocale' => $draft['locale'],
-            'destinations' => ($draft['stock_offer'] ?? false) ? $this->destinations($draft['locale']) : null,
+            'destinations' => $draft['locale'] !== 'it' && ($draft['stock_offer'] ?? false) ? $this->destinations($draft['locale']) : null,
             'destination' => $draft['destination'] ?? null,
         ]);
     }
@@ -151,7 +155,7 @@ class ItalianCheckoutController extends Controller
             return $this->paymentDestination($existing, $token);
         }
         $international = $draft['locale'] === 'en';
-        $offer = $draft['stock_offer'] ?? false;
+        $offer = $draft['locale'] !== 'it' && ($draft['stock_offer'] ?? false);
         $country = $offer ? $request->input('country') : ($draft['locale'] === 'es' ? 'ES' : 'IT');
         $abroad = $offer && $country !== 'ES';
         if (is_string($request->input('province'))) {

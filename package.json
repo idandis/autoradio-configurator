@@ -3,7 +3,8 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "build": "vite build",
+        "build": "vite build && npm run build:checkout",
+        "build:checkout": "vite build --config vite.checkout.config.js",
         "dev": "vite"
     },
     "devDependencies": {
