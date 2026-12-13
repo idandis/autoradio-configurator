@@ -11,7 +11,7 @@ class AutogenesiMaskedBlur
 {
     public function edit(AutogenesiProduct $product, string $id, UploadedFile $file, int $strength = 12, bool $enhance = false): void
     {
-        if (!app()->environment('local')) throw new RuntimeException('Sfocatura disponibile solo in locale.');
+        if (!\App\Models\CatalogProductSheet::canEdit($product)) throw new RuntimeException('Sfocatura disponibile solo in locale.');
         $image = collect($product->images)->firstWhere('sha256', $id);
         if (!$image) throw new RuntimeException('Foto non più presente.');
         $path = Storage::disk('local')->path($image['path']);

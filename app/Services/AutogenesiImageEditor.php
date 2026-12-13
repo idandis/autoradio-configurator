@@ -20,7 +20,7 @@ class AutogenesiImageEditor
 
     public function edit(AutogenesiProduct $product, string $id, string $mode = 'scene', array $points = [], ?\Illuminate\Http\UploadedFile $mask = null): void
     {
-        if (! app()->environment('local')) {
+        if (! \App\Models\CatalogProductSheet::canEdit($product)) {
             throw new RuntimeException('Modifica immagini disponibile solo in locale.');
         }
         if (! config('services.openai.api_key')) {

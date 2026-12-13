@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductSheetLink from '@/components/ProductSheetLink.vue';
 import { modelName } from '@/lib/vehicle-transform';
 import { christmasGiftCents } from '@/lib/promotion-price';
 import { statisticSessionUuid, statisticReferrer, trackVisitorEntry } from '@/lib/visitorStatistics';
@@ -4321,6 +4322,7 @@ watch(
                 <h1 class="text-2xl font-bold leading-tight text-white sm:text-3xl">
                     {{ selectedProductView.details.title }}
                 </h1>
+                <ProductSheetLink :product-id="selectedProductView.productId" />
 
                 <section class="relative min-w-0" :aria-label="selectedProductView.details.title">
                     <div
@@ -4521,6 +4523,7 @@ watch(
             <section v-if="stockNeedsChoices && stockChoice" id="stock-product-choice" class="mb-8 rounded-xl border border-neutral-700 p-6">
                 <img v-if="stockChoice.image" :src="stockChoice.image" :alt="stockChoice.title" class="h-48 w-full object-contain" />
                 <h2 class="mt-4 text-xl font-semibold">{{ stockChoice.title }}</h2>
+                <ProductSheetLink :product-id="stockChoice.productId" />
                 <label class="mt-4 block text-sm">Variante<select v-model="stockChoiceKey" class="mt-2 block w-full rounded-lg border border-neutral-600 bg-neutral-900 p-3"><option v-for="choice in props.stockChoices" :key="choice.key" :value="choice.key">{{ choice.variantTitle || choice.title }} · {{ euroFormatter.format(choice.price) }}</option></select></label>
                 <p class="mt-3 text-lg"><PromotionPrice :price="stockChoice.price" :percentage="promotionForProduct(stockChoice.productId, stockChoice.variantId)?.discountPercent" :christmas-discount-cents="promotionForProduct(stockChoice.productId, stockChoice.variantId)?.christmasDiscountCents" :locale="props.locale" /></p>
                 <button type="button" class="mt-4 rounded-lg bg-emerald-600 px-5 py-3 font-semibold" @click="addStockChoice">Aggiungi al carrello</button>
@@ -4816,6 +4819,7 @@ watch(
                                             : 'border-neutral-700 bg-[#121212]'
                                     "
                                 >
+                                    <ProductSheetLink v-if="isAdmin" :product-id="vehicle.id" class="lg:col-span-2" />
                                     <div v-if="requiresDashboardChoice(vehicle) && !selectedDashboardVariant(vehicle)" class="lg:col-span-2">
                                         <h3 class="mb-3 break-words text-center text-xl font-semibold text-white">{{ vehicle.title }}</h3>
                                         <h3 class="mb-5 text-center text-xl font-semibold text-white">{{ t('screen.original_radio_question') }}</h3>

@@ -17,6 +17,8 @@ dialog{background:transparent;border:0;padding:0;cursor:zoom-out}dialog::backdro
 form{position:fixed;inset:auto 0 0;background:#121212fa;padding:12px 16px max(12px,env(safe-area-inset-bottom));box-shadow:0 -10px 24px #0008;text-align:center}
 form button{width:100%;max-width:736px;background:#fc0;color:black;border-radius:12px;padding:14px;font:bold 17px system-ui}
 em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
+.offer-back{display:flex;width:100%;height:48px;align-items:center;justify-content:center;border-radius:8px;background:#334fb4;transition:background-color .15s}
+.offer-back:hover{background:#405dc7}
 .product-details-carousel { display: flex; width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; border: 1px solid #262626; border-radius: 0.75rem; background: #000; }
 .product-details-carousel::-webkit-scrollbar { display: none; }
 .product-details-slide { display: flex; min-width: 100%; height: clamp(16rem, 70vw, 32rem); align-items: center; justify-content: center; scroll-snap-align: start; scroll-snap-stop: always; }
@@ -36,7 +38,12 @@ em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
         ->map(fn ($url) => trim((string) $url))->filter()->unique()->values();
     $description = \App\Services\ProductHtml::sanitize($product->localizedDescription('es'));
 @endphp
-<a href="https://www.autoradiocanario.com/">← Autoradio Canario</a>
+<a class="offer-back" href="https://www.autoradiocanario.com/" aria-label="Volver a Autoradio Canario" title="Volver a Autoradio Canario">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
+</a>
+@if (auth()->user()?->is_admin)
+<a style="display:inline-block;margin-top:16px" href="{{ route('imported-products.sheet', $product, false) }}">Modifica scheda</a>
+@endif
 <h1>{{ str($radio->product->localizedTitle('es'))->before(' – 15% DTO.')->before(' – Navegador')->replace(' STOCK', '') }}</h1>
 @if ($images->isNotEmpty())
 <section class="gallery" aria-label="Imágenes del producto">

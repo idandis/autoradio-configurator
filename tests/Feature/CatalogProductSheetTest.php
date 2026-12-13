@@ -34,6 +34,41 @@ class CatalogProductSheetTest extends TestCase
         return $p;
     }
 
+    public function test_stock_and_catalog_share_one_admin_editor_on_server(): void
+    {
+        $this->app['env'] = 'production';
+        $p = $this->product();
+        $v = $p->variants()->first();
+        \App\Models\StockProduct::create(['product_handle' => $p->handle, 'quantity' => 1, 'discount_percent' => 10]);
+        $this->getJson('/dashboard/in-stock')->assertOk()->assertJsonPath('stock.0.productId', $p->id);
+        $url = route('imported-products.sheet', $p, false);
+        $this->from($url)->patch($url, [
+            'title' => 'Radio ES', 'body_html' => '<p>Texto</p>', 'title_it' => 'Radio IT', 'title_en' => 'Radio EN',
+            'body_html_it' => '<p>Testo</p>', 'body_html_en' => '<p>Text</p>',
+            'variants' => [['sku' => 'CAT-'.$v->id, 'label' => $v->title, 'supplier_price' => 100, 'selling_price' => 310.25]],
+        ])->assertSessionHasNoErrors();
+        $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Autogenesi')
+            ->where('catalogEdit', true)->where('local', false)->where('products.0.translations.title_it', 'Radio IT')
+            ->where('products.0.translations.body_html_en', '<p>Text</p>'));
+        $this->from($url)->post($url.'/images', ['photos' => [UploadedFile::fake()->image('photo.png', 360, 240)], 'role' => 'prodotto'])
+            ->assertSessionHasNoErrors();
+        $this->assertNotEmpty($p->fresh()->image_url);
+        $this->actingAs(User::factory()->create(['is_admin' => false]));
+        $this->get($url)->assertForbidden();
+        $this->post($url.'/images')->assertForbidden();
+    }
+
+    public function test_editor_preserves_base_price_without_variants(): void
+    {
+        $p = ConfiguratorProduct::create(['handle' => 'simple', 'category' => 'accessory', 'title' => 'USB', 'price_min' => 28]);
+        $url = route('imported-products.sheet', $p, false);
+        $data = ['title' => 'USB', 'variants' => []];
+        $this->from($url)->patch($url, $data)->assertSessionHasNoErrors();
+        $this->assertSame(28.0, (float) $p->fresh()->price_min);
+        $this->from($url)->patch($url, $data + ['price_min' => 35.99])->assertSessionHasNoErrors();
+        $this->assertSame(35.99, (float) $p->fresh()->price_min);
+    }
+
     public function test_shared_editor_updates_catalog_without_creating_drafts_or_changing_identity(): void
     {
         $p = $this->product(); $v = $p->variants()->first();

@@ -17,7 +17,7 @@ class StockProductsController extends Controller
         $search = trim((string) $request->input('search', ''));
         $ready = Schema::hasTable('stock_products');
         $stock = $ready ? StockProduct::with('product.variants')->orderBy('id')->get()->map(fn ($s) => [
-            'id' => $s->id, 'handle' => $s->product_handle, 'quantity' => $s->quantity,
+            'id' => $s->id, 'productId' => $s->product?->id, 'handle' => $s->product_handle, 'quantity' => $s->quantity,
             'discountPercent' => $s->discount_percent ?? 0,
             'discountVariantId' => $s->discount_variant_key ? ($s->discountVariant()?->id ?? -1) : null,
             'variants' => $this->variants($s->product),

@@ -14,7 +14,7 @@ class AutogenesiImageUpload
 {
     public function add(AutogenesiProduct $product, array $files, string $role): int
     {
-        if (! app()->environment('local')) {
+        if (! \App\Models\CatalogProductSheet::canEdit($product)) {
             throw new RuntimeException('Caricamento foto disponibile solo in locale.');
         }
         $disk = Storage::disk('local');

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductSheetLink from '@/components/ProductSheetLink.vue';
 import { Head } from '@inertiajs/vue3';
 import CatalogVariantMatcher from '@/components/CatalogVariantMatcher.vue';
 
@@ -12,6 +13,7 @@ defineProps<{ product: { id: number; title: string }; allowReplacement: boolean;
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h1 class="text-xl font-semibold">Varianti · {{ product.title }}</h1>
+                <ProductSheetLink v-if="!draft" :product-id="product.id" />
                 <p class="text-sm text-muted-foreground">Confronto tra varianti app e AliExpress</p>
             </div>
         </div>

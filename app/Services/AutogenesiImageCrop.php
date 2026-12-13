@@ -12,7 +12,7 @@ class AutogenesiImageCrop
 {
     public function crop(AutogenesiProduct $product, string $id, int $x, int $y, int $size, ?int $height = null): void
     {
-        if (! app()->environment('local')) {
+        if (! \App\Models\CatalogProductSheet::canEdit($product)) {
             throw new RuntimeException('Ritaglio immagini disponibile solo in locale.');
         }
         $image = collect($product->images)->firstWhere('sha256', $id);

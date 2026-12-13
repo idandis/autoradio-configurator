@@ -15,8 +15,8 @@ class AutogenesiStandardAccessoriesImage
 {
     public function generate(AutogenesiProduct $product): void
     {
-        if (! app()->environment('local') || ! config('services.openai.api_key')) {
-            throw new RuntimeException('Creazione disponibile in locale con chiave OpenAI configurata.');
+        if (! \App\Models\CatalogProductSheet::canEdit($product) || ! config('services.openai.api_key')) {
+            throw new RuntimeException('Creazione disponibile con chiave OpenAI configurata.');
         }
         $lock = Cache::lock('autogenesi-accessories-'.$product->id, 300);
         if (! $lock->get()) throw new RuntimeException('Creazione accessori già in corso.');

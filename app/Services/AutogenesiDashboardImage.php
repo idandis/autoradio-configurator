@@ -16,8 +16,8 @@ class AutogenesiDashboardImage
 {
     public function generate(AutogenesiProduct $product): void
     {
-        if (! app()->environment('local') || ! config('services.openai.api_key')) {
-            throw new RuntimeException('Ricerca disponibile in locale con chiave OpenAI configurata.');
+        if (! \App\Models\CatalogProductSheet::canEdit($product) || ! config('services.openai.api_key')) {
+            throw new RuntimeException('Ricerca disponibile con chiave OpenAI configurata.');
         }
         $lock = Cache::lock('autogenesi-dashboard-'.$product->id, 600);
         if (! $lock->get()) {

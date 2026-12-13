@@ -24,6 +24,8 @@ class CatalogProductSheetController extends Controller
     {
         $p = CatalogProductSheet::fromCatalog($product);
         $data = $p->toArray();
+        $data['price_min'] = $product->price_min;
+        $data['translations'] = $product->only(['title_it', 'title_en', 'body_html_it', 'body_html_en']);
         $data['processing_epoch'] = app(\App\Services\ProductSheetProcessing::class)->epoch('catalog', $p->id);
         $entries = $p->metadata['vehicle_compatibilities'];
         if (!$entries && $p->brand && $p->model) $entries = array_map(fn ($e) => $e + ['year_from' => $p->year_from, 'year_to' => $p->year_to], app(\App\Services\VehicleImageResolver::class)->vehicleEntries($p->brand, $p->model));

@@ -9,6 +9,13 @@ use Illuminate\Support\Facades\Storage;
 
 class CatalogProductSheet extends AutogenesiProduct
 {
+    public static function canEdit(AutogenesiProduct $product): bool
+    {
+        return app()->environment('local') || ($product instanceof self
+            && request()->routeIs('imported-products.sheet.*')
+            && request()->user()?->is_admin);
+    }
+
     public static function fromCatalog(ConfiguratorProduct $p): self
     {
         $p->loadMissing('variants');
@@ -48,7 +55,7 @@ class CatalogProductSheet extends AutogenesiProduct
     {
         DB::transaction(function () use ($attributes) {
             $p = ConfiguratorProduct::lockForUpdate()->findOrFail($this->id);
-            $meta = $p->meta ?? []; $values = array_intersect_key($attributes, array_flip(['title', 'body_html', 'brand', 'model', 'year_from', 'year_to']));
+            $meta = $p->meta ?? []; $values = array_intersect_key($attributes, array_flip(['title', 'body_html', 'price_min', 'title_it', 'title_en', 'body_html_it', 'body_html_en', 'brand', 'model', 'year_from', 'year_to']));
             if (isset($values['title']) && $values['title'] !== $p->title) $values += ['title_it' => null, 'title_en' => null];
             if (isset($values['body_html']) && $values['body_html'] !== $p->body_html) $values += ['body_html_it' => null, 'body_html_en' => null];
             if (isset($attributes['metadata'])) foreach (['vehicle_compatibilities', 'additional_source_urls', 'description_source', 'description_generation', 'description_notes', 'previous_copy'] as $key) {

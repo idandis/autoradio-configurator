@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductSheetLink from '@/components/ProductSheetLink.vue';
 import { computed, ref } from 'vue';
 import PromotionPrice from '@/components/PromotionPrice.vue';
 import { christmasGiftCents } from '@/lib/promotion-price';
@@ -50,7 +51,8 @@ const benefits = [
             <section id="in-stock" class="home-stock" aria-labelledby="stock-title">
                 <div class="home-stock-heading"><h2 id="stock-title"><span class="home-copy-full">IN OFFERTA · CONSEGNA RAPIDA</span><span class="home-copy-short">OFFERTE · CONSEGNA RAPIDA</span></h2><button v-if="props.products.length > 4" type="button" :aria-expanded="all" aria-controls="stock-grid" @click="all = !all">{{ all ? 'Meno' : 'Vedi tutti' }}<ChevronRight :size="22" /></button></div>
                 <div v-if="products.length" id="stock-grid" class="home-stock-grid">
-                    <button v-for="product in products" :key="product.id" type="button" class="home-product" @click="emit('select', product)">
+                    <div v-for="product in products" :key="product.id" class="flex min-w-0 flex-col gap-2">
+                    <button type="button" class="home-product grow" @click="emit('select', product)">
                         <span class="home-stock-badge"><PackageCheck :size="25" /><span class="home-copy-full">PRONTA CONSEGNA</span><span class="home-copy-short">RAPIDA</span><Truck :size="26" class="home-truck" /></span>
                         <div class="home-product-image">
                             <span v-if="product.discountPercent > 0" class="home-discount-badge">-{{ product.discountPercent }}%</span>
@@ -63,6 +65,8 @@ const benefits = [
                         <p v-if="product.price !== null" class="home-product-price"><span v-if="!product.discountPercent && !product.variantTitle">Da </span><PromotionPrice :price="product.price" :percentage="product.discountPercent" :christmas-discount-cents="product.christmasDiscountCents" /></p>
                         <div class="home-product-rule"><span></span></div>
                     </button>
+                    <ProductSheetLink :product-id="product.id" />
+                    </div>
                 </div>
                 <div v-else class="home-stock-empty"><PackageCheck :size="32" /><div><h3><span class="home-copy-full">La prossima autoradio ti aspetta.</span><span class="home-copy-short">La tua prossima radio.</span></h3><p><span class="home-copy-full">Contattaci per trovare la radio disponibile per la tua auto.</span><span class="home-copy-short">Scopri le disponibilità.</span></p></div><a href="https://wa.me/393514346911">Chiedi disponibilità <ChevronRight :size="20" /></a></div>
             </section>

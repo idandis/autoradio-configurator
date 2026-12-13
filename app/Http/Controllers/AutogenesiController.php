@@ -332,7 +332,7 @@ class AutogenesiController extends Controller
 
     public function variantPrice(Request $request)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(app()->environment('local') || ($request->routeIs('autogenesi.variant-price') && $request->user()?->is_admin), 403);
         $data = $request->validate(['cost' => 'required|numeric|gt:0|max:999999|decimal:0,2']);
         return response()->json(app(\App\Services\AutogenesiPrice::class)->quote(number_format((float) $data['cost'], 2, '.', '')));
     }
@@ -345,7 +345,7 @@ class AutogenesiController extends Controller
             'additional_source_urls' => 'sometimes|array|max:30', 'additional_source_urls.*' => ['nullable', 'url:http,https', 'max:4096', function ($attribute, $value, $fail) { if ($value && (parse_url($value, PHP_URL_USER) || parse_url($value, PHP_URL_PASS))) $fail('Inserisci un link senza credenziali.'); }],
             'vehicles' => 'sometimes|required|array|min:1|max:100', 'vehicles.*.brand' => 'required|string|max:255', 'vehicles.*.model' => 'required|string|max:4000',
             'vehicles.*.year_from' => 'required|integer|min:1|max:65535', 'vehicles.*.year_to' => 'required|integer|gte:vehicles.*.year_from|max:65535',
-            'variants' => 'required|array|size:'.count($product->variants), 'variants.*.sku' => 'sometimes|required|string', 'variants.*.label' => 'sometimes|required|string|max:500',
+            'variants' => ($catalog ? 'present' : 'required').'|array|size:'.count($product->variants), 'variants.*.sku' => 'sometimes|required|string', 'variants.*.label' => 'sometimes|required|string|max:500',
             'variants.*.supplier_price' => 'sometimes|nullable|numeric|gt:0|max:999999|decimal:0,2', 'variants.*.selling_price' => 'nullable|numeric|gt:0|max:999999']);
         $variants = $product->variants;
         foreach ($variants as $i => &$variant) {
@@ -461,6 +461,21 @@ class AutogenesiController extends Controller
             $vehicleData['metadata'] = $meta;
         }
         $attributes = $vehicleData + ['title' => $data['title'], 'body_html' => ProductHtml::sanitize($data['body_html'] ?? ''), 'variants' => $variants];
+        if ($catalog) {
+            if (!$variants) {
+                unset($attributes['variants']);
+                $attributes += $request->validate(['price_min' => 'sometimes|nullable|numeric|min:0|max:999999.99']);
+            }
+            $translations = $request->validate([
+                'title_it' => 'sometimes|nullable|string|max:1000',
+                'title_en' => 'sometimes|nullable|string|max:1000',
+                'body_html_it' => 'sometimes|nullable|string|max:200000',
+                'body_html_en' => 'sometimes|nullable|string|max:200000',
+            ]);
+            foreach ($translations as $key => $value) {
+                $attributes[$key] = blank($value) ? null : (str_starts_with($key, 'body_html') ? ProductHtml::sanitize($value) : trim($value));
+            }
+        }
         if ($linkCheck === null) {
             $product->update($attributes);
         } else {
@@ -482,7 +497,7 @@ class AutogenesiController extends Controller
 
     public function storeVariant(Request $request, AutogenesiProduct $product)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         $catalog = $product instanceof \App\Models\CatalogProductSheet;
         $useRule = $catalog ? app(\App\Services\CatalogPriceUpdater::class)->isRadio(\App\Models\ConfiguratorProduct::findOrFail($product->id)) : $product->category() === 'screen';
         $data = $request->validate(['label' => ['required', 'string', 'max:500', 'not_regex:/360/u'],
@@ -513,7 +528,7 @@ class AutogenesiController extends Controller
 
     public function destroyVariant(Request $request, AutogenesiProduct $product)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         $data = $request->validate(['sku' => 'required|string|max:160']);
         DB::transaction(function () use ($product, $data) {
             $current = $product->locked();
@@ -546,7 +561,7 @@ class AutogenesiController extends Controller
 
     public function editImage(Request $request, AutogenesiProduct $product, int $index, AutogenesiImageEditor $editor)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         $data = $request->validate(['image_id' => 'required|regex:/^[a-f0-9]{64}$/', 'sharpness' => 'sometimes|integer|min:0|max:100', 'points' => 'sometimes|array|min:3|max:100', 'points.*' => 'array|size:2', 'points.*.*' => 'required|integer|min:0', 'cutout_mode' => 'sometimes|in:manual,auto', 'mask' => $request->routeIs('autogenesi.clean-ai-image', 'imported-products.sheet.clean-ai-image') ? 'required|file|mimetypes:image/png|max:8192' : 'required_if:cutout_mode,auto|file|mimetypes:image/png|max:8192']);
         abort_unless(collect($product->images)->contains('sha256', $data['image_id']), 404);
         try {
@@ -577,7 +592,7 @@ class AutogenesiController extends Controller
 
     public function generateDashboard(AutogenesiProduct $product, AutogenesiDashboardImage $generator)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         try {
             $generator->generate($product);
             app(AutogenesiExport::class)->writeFiles($product->fresh());
@@ -593,7 +608,7 @@ class AutogenesiController extends Controller
 
     public function generateStandardAccessories(AutogenesiProduct $product, AutogenesiStandardAccessoriesImage $generator)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         try {
             $generator->generate($product);
             app(AutogenesiExport::class)->writeFiles($product->fresh());
@@ -649,7 +664,7 @@ class AutogenesiController extends Controller
 
     public function uploadImages(Request $request, AutogenesiProduct $product, AutogenesiImageUpload $uploader)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         $data = $request->validate(['photos' => 'required|array|min:1|max:10', 'photos.*' => 'required|file|max:8192',
             'role' => 'required|in:prodotto,accessori,cruscotto_prima_dopo']);
         if (array_sum(array_map(fn ($f) => $f->getSize(), $request->file('photos'))) > 60 * 1024 * 1024) {
@@ -669,7 +684,7 @@ class AutogenesiController extends Controller
 
     public function cleanupText(Request $request, AutogenesiProduct $product, int $index, \App\Services\AutogenesiMaskedBlur $editor)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         $data = $request->validate(['image_id' => 'required|regex:/^[a-f0-9]{64}$/', 'mask' => 'required|file|mimetypes:image/png|max:8192', 'strength' => 'sometimes|integer|min:1|max:100']);
         abort_unless(collect($product->images)->contains('sha256', $data['image_id']), 404);
         try {
@@ -684,7 +699,7 @@ class AutogenesiController extends Controller
 
     public function paintImage(Request $request, AutogenesiProduct $product, int $index, \App\Services\AutogenesiImagePaint $painter)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         $data = $request->validate(['image_id' => 'required|regex:/^[a-f0-9]{64}$/', 'photo' => 'required|file|mimetypes:image/png,image/webp|max:16384', 'square' => 'sometimes|boolean']);
         abort_unless(collect($product->images)->contains('sha256', $data['image_id']), 404);
         try {
@@ -699,7 +714,7 @@ class AutogenesiController extends Controller
 
     public function cropImage(Request $request, AutogenesiProduct $product, int $index, AutogenesiImageCrop $cropper)
     {
-        abort_unless(app()->environment('local'), 403);
+        abort_unless(\App\Models\CatalogProductSheet::canEdit($product), 403);
         $data = $request->validate(['image_id' => 'required|regex:/^[a-f0-9]{64}$/', 'x' => 'required|integer|min:0',
             'y' => 'required|integer|min:0', 'size' => 'required_without:width|integer|min:32|max:16000', 'width' => 'sometimes|required|integer|min:32|max:16000', 'height' => 'required_with:width|integer|min:32|max:16000']);
         abort_unless(collect($product->images)->contains('sha256', $data['image_id']), 404);
