@@ -12,6 +12,14 @@ class ItalianStorePagesTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_italian_home_loads_stock(): void
+    {
+        $this->withoutMiddleware(BlockOutsideEurope::class);
+        $this->app->bind(\App\Http\Controllers\ConfiguratorController::class, fn () => throw new \LogicException('Configurator unavailable'));
+        $this->get('https://www.autoradioitaliano.it/')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('ItalianHome')->has('stockProducts'));
+    }
+
     public function test_all_italian_information_pages_are_public_and_localized(): void
     {
         $this->withoutMiddleware(BlockOutsideEurope::class);

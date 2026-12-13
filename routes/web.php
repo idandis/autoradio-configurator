@@ -101,14 +101,34 @@ Route::prefix('checkout')->name('italian-checkout.')->middleware('throttle:30,1'
 Route::post('/stripe/webhook', StripeWebhookController::class)->name('stripe.webhook');
 
 Route::middleware('extra-eu')->group(function () {
-    Route::get('/', [ConfiguratorController::class, 'home'])->name('home');
-    Route::get('/home-beta', [ConfiguratorController::class, 'homeBeta'])->name('home.beta');
+    $italianHome = static function (Request $request) {
+        app()->setLocale('it');
+        $request->session()->put('locale', 'it');
+
+        return Inertia::render('ItalianHome', [
+            'locale' => 'it',
+            'homeBeta' => true,
+            'stockProducts' => \App\Models\StockProduct::publicProducts(),
+        ])->withViewData(['preloadHero' => true]);
+    };
+
+    Route::get('/', static function (Request $request) use ($italianHome) {
+        $host = trim(explode(',', (string) $request->header('X-Forwarded-Host', $request->getHost()))[0]);
+        $host = mb_strtolower((string) preg_replace('/:\d+$/', '', $host));
+        if (in_array($host, ['autoradioitaliano.it', 'www.autoradioitaliano.it'], true)
+            && ! $request->hasAny(['form', 'c', 'summary'])) {
+            return $italianHome($request);
+        }
+
+        return app()->call([app(ConfiguratorController::class), '__invoke']);
+    })->name('home');
+    Route::get('/home-beta', $italianHome)->name('home.beta');
     Route::redirect('/marche', '/configurator?lang=it&mode=specific&pick=brand')->name('store.brands');
     Route::get('/{slug}', ItalianStorePageController::class)
         ->whereIn('slug', ['chi-siamo', 'privacy', 'resi-e-rimborsi', 'termini-del-servizio', 'spedizioni', 'contatti', 'note-legali'])
         ->name('store.page');
 
-    Route::get('/configurator', ConfiguratorController::class)->name('configurator.show');
+    Route::get('/configurator', [ConfiguratorController::class, '__invoke'])->name('configurator.show');
     Route::get('/configurator/catalog/specific-screens', [ConfiguratorController::class, 'specificScreens'])
         ->name('configurator.catalog.specific-screens');
     Route::get('/configurator/catalog/universal-screens', [ConfiguratorController::class, 'universalScreens'])

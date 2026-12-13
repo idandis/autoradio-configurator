@@ -18,10 +18,11 @@ class ItalianCheckoutTest extends TestCase
     public function test_spanish_radio_offer_opens_with_fixed_variant_and_checkout_price(): void
     {
         $v = $this->variant('570.96');
-        $v->update(['shopify_variant_id' => '59404535333208']);
+        $v->product->update(['image_url' => '/main.webp', 'meta' => ['gallery_images' => ['/main.webp', '/dashboard.webp']], 'body_html' => '<p>Compatible con Hyundai</p>']);
+        $v->update(['shopify_variant_id' => '59404535333208', 'image_url' => '/variant.webp']);
         $stock = \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => 10]);
         $url = '/checkout/oferta/59404535333208?lang=es';
-        $this->get($url)->assertOk()->assertSee('313,86 €')->assertSee('Pago seguro con Stripe')->assertDontSee('<select', false);
+        $this->get($url)->assertOk()->assertSeeInOrder(['/main.webp', '/dashboard.webp', '/variant.webp', '1 / 3', 'Compatible con Hyundai'])->assertSee('313,86 €')->assertSee('Pago seguro con Stripe')->assertDontSee('<select', false);
         $items = [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]];
         $response = $this->post('/checkout', ['items' => $items, 'locale' => 'es', 'stock_offer' => 1])->assertRedirect();
         $this->get($response->headers->get('Location'))->assertInertia(fn (Assert $page) => $page
