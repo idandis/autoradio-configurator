@@ -54,7 +54,11 @@ em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
 @endif
 <p>{{ $radio->option_value ?: $radio->title }}</p>
 <p>En stock · Envío rápido y gratis a toda España</p>
+@if ($quote['discount_label'] === 'Oferta de Navidad')
+<em>Oferta de Navidad · Ahorras {{ number_format($quote['discount_amount'] / 100, 2, ',', '.') }} €</em>
+@else
 <em>Regalo de Navidad −200 € incluido</em>
+@endif
 @if ($description)
 <section class="description"><h2>Descripción del producto</h2>{!! $description !!}</section>
 @endif

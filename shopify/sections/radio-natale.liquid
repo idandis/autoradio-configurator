@@ -11,16 +11,29 @@
     {% assign reduction = v.price | times: pct | plus: 50 | divided_by: 100 %}
     {% assign offer = v.price | minus: reduction %}
     {% assign final_price = offer | minus: 20000 %}
-    {% if v.available and final_price >= 50 and cart.currency.iso_code == 'EUR' %}
+    {% assign base_price = v.price %}
+    {% assign fixed_price = 0 %}
+    {% case v.id %}
+      {% when 59404687606104 %}{% assign base_price = 61732 %}{% assign fixed_price = 32472 %}
+      {% when 59404686786904 %}{% assign base_price = 48678 %}{% assign fixed_price = 23810 %}
+    {% endcase %}
+    {% if fixed_price > 0 %}{% assign final_price = fixed_price %}{% endif %}
+    {% if base_price > fixed_price and v.available and final_price >= 50 and cart.currency.iso_code == 'EUR' %}
       {% assign pic = v.featured_image | default: p.featured_image %}
       <a href="https://config.autoradiocanario.com/checkout/oferta/{{ v.id }}?lang=es" {{ block.shopify_attributes }}>
-        <small>En stock<br>Envío rápido y gratis a toda España</small>
+        {% assign headline = block.settings.headline | default: p.title | split: ' · ' %}
+        <strong class="rn-car">{{ headline.first | escape }}</strong>
         {% if pic %}{{ pic | image_url: width: 720 | image_tag: loading: 'lazy', widths: '320,480,720' }}{% endif %}
-        <strong>{{ block.settings.headline | default: p.title | escape }}</strong>
+        {% if headline.size > 1 %}<strong>{{ headline[1] | escape }}</strong>{% endif %}
         {% unless p.has_only_default_variant %}<span>{{ v.title | escape }}</span>{% endunless %}
         <div>
-          <s>{{ v.price | money }}</s> <s>{{ offer | money }}</s>
-          <em>Regalo de Navidad −200 €</em>
+          <s>{{ base_price | money }}</s>
+          {% if fixed_price > 0 %}
+            <em>Oferta de Navidad · Ahorras {{ base_price | minus: final_price | money }}</em>
+          {% else %}
+            <s>{{ offer | money }}</s>
+            <em>Regalo de Navidad −200 €</em>
+          {% endif %}
           <b>{{ final_price | money_with_currency }}</b>
         </div>
         <span class="rn-link">Ver la oferta</span>
@@ -41,6 +54,7 @@
   </div>
   <p class="rn-motto">Cada coche tiene derecho a su propia radio</p>
   <h2>Ofertas de Navidad</h2>
+  <p class="rn-shipping">En stock · Envío rápido y gratis a toda España</p>
   <div class="rn-grid">{{ cards }}</div>
 </section>
 <style>
@@ -102,8 +116,10 @@
 .rn-grid a{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #b39238;background:#191919;color:white;text-decoration:none;border-radius:18px}
 .rn-grid a:is(:hover,:focus-visible){border-color:#ffcc00;box-shadow:0 0 18px #ffcc0040}
 .rn-grid img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain}
-.rn-grid small,.rn-link{padding:8px;border-radius:9px;text-align:center;font-weight:bold}
-.rn-grid small{background:#b91c1c;color:#fff}
+.rn-car,.rn-link{padding:8px;border-radius:9px;text-align:center;font-weight:bold}
+.rn-xmas .rn-shipping{position:relative;width:fit-content;max-width:100%;margin:-56px auto 16px max(0px,calc((100% - 1220px)/2));padding:9px 0;color:#fff;font-weight:400;text-align:center;font-size:17px;line-height:22px;text-wrap:balance}
+.rn-grid .rn-car{display:grid;place-items:center;min-height:68px;background:#b91c1c;color:#fff;font-size:21px;font-weight:800;line-height:1.2;text-wrap:balance}
+@media(max-width:900px){.rn-xmas .rn-shipping{margin:0 auto 16px;font-size:16px}}
 .rn-grid .rn-link{background:#ffcc00;color:#000}
 .rn-grid a div{margin-top:auto}
 .rn-grid s{color:#bbb}

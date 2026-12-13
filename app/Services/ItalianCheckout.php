@@ -20,6 +20,11 @@ class ItalianCheckout
         '59404535333208' => 10,
     ];
 
+    private const NAVIDAD_FIXED = [
+        '59404687606104' => ['base' => 61732, 'final' => 32472],
+        '59404686786904' => ['base' => 48678, 'final' => 23810],
+    ];
+
     public static function enabled(): bool
     {
         if (! config('italian_checkout.enabled')) {
@@ -158,6 +163,8 @@ class ItalianCheckout
             }
             [$whole, $fraction] = array_pad(explode('.', (string) $price, 2), 2, '');
             $amount = (int) $whole * 100 + (int) str_pad($fraction, 2, '0');
+            $offer = $navidad ? self::NAVIDAD_FIXED[$variant->shopify_variant_id] ?? null : null;
+            $amount = $offer['base'] ?? $amount;
             if ($amount <= 0) {
                 throw ValidationException::withMessages(['items' => ($locale === 'es' ? 'Precio no disponible para ' : 'Prezzo non disponibile per ').$product->localizedTitle($locale).'.']);
             }
@@ -190,7 +197,14 @@ class ItalianCheckout
             throw ValidationException::withMessages(['items' => 'La oferta ya no está disponible.']);
         }
         // Same automatic tiers already shown by the configurator, calculated in cents.
-        if ($promotions->isNotEmpty()) {
+        $fixed = $offer['final'] ?? null;
+        if ($fixed !== null) {
+            if ($subtotal <= $fixed) {
+                throw ValidationException::withMessages(['items' => 'La oferta ya no está disponible.']);
+            }
+            $discount = $subtotal - $fixed;
+            $label = 'Oferta de Navidad';
+        } elseif ($promotions->isNotEmpty()) {
             $discount = 0;
             $labels = [];
             foreach ($lines as $line) {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { watch } from 'vue';
+import StripeSecurity from './StripeSecurity.vue';
 import ItalianCheckoutLayout from '@/layouts/ItalianCheckoutLayout.vue';
 import { orderMoney } from '@/types/italian-orders';
 
@@ -19,14 +20,16 @@ const copy = props.checkoutLocale === 'es' ? {
     title: 'Completa los datos del pedido', subtitle: 'El carrito reproduce los importes del presupuesto.', back: 'Volver al configurador',
     test: 'Estás probando el pago. No se realizará ningún cargo ni se iniciará un envío.', unavailableTitle: 'Actualiza el carrito', unavailable: 'El carrito no está disponible.', backProducts: 'Volver a los productos',
     customer: 'Datos del cliente y entrega', country: 'País', countryValue: 'España', summary: 'Resumen del pedido', changed: 'El catálogo ha cambiado. Comprueba los importes actualizados antes de confirmar.',
-    quantity: 'Cantidad', products: 'Productos', imports: 'Costes de importación', shipping: 'Entrega', included: 'Incluida', total: 'Total', reviewed: 'He comprobado los productos, los importes y la dirección de entrega.',
+    quantity: 'Cantidad', products: 'Productos', imports: 'Costes de importación', shipping: 'Entrega', included: 'Incluida', total: 'Total', reviewed: 'He comprobado los productos, los importes y la dirección de entrega y acepto las',
+    terms: 'condiciones del servicio', termsUrl: 'https://www.autoradiocanario.com/policies/terms-of-service',
     creating: 'Creando pedido…', pay: 'Ir al pago', testPay: 'Ir al pago de prueba', refresh: 'Actualizar resumen', testCard: 'En el siguiente paso utiliza exclusivamente una tarjeta de prueba de Stripe.',
     fields: { first_name: 'Nombre', last_name: 'Apellidos', email: 'Email', phone: 'Teléfono', line1: 'Dirección y número', line2: 'Piso, puerta u otras indicaciones (opcional)', postal_code: 'Código postal', city: 'Ciudad', province: 'Provincia' },
 } : {
     title: 'Completa i dati dell’ordine', subtitle: 'Il carrello riproduce gli importi del preventivo.', back: 'Torna al configuratore',
     test: 'Stai provando il checkout. Non verrà effettuato alcun addebito né avviata una spedizione.', unavailableTitle: 'Aggiorna il carrello', unavailable: 'Il carrello non è disponibile.', backProducts: 'Torna ai prodotti',
     customer: 'Dati cliente e spedizione', country: 'Paese', countryValue: 'Italia', summary: 'Riepilogo ordine', changed: 'Il catalogo è cambiato. Controlla gli importi aggiornati prima di confermare.',
-    quantity: 'Quantità', products: 'Prodotti', imports: 'Costi di importazione', shipping: 'Spedizione', included: 'Inclusa', total: 'Totale', reviewed: 'Ho verificato i prodotti, gli importi e l’indirizzo di spedizione.',
+    quantity: 'Quantità', products: 'Prodotti', imports: 'Costi di importazione', shipping: 'Spedizione', included: 'Inclusa', total: 'Totale', reviewed: 'Ho verificato i prodotti, gli importi e l’indirizzo di spedizione e accetto le',
+    terms: 'condizioni del servizio', termsUrl: 'https://www.autoradioitaliano.it/termini-del-servizio',
     creating: 'Creazione ordine…', pay: 'Vai al pagamento', testPay: 'Vai al pagamento di prova', refresh: 'Aggiorna riepilogo', testCard: 'Nel prossimo passaggio usa esclusivamente una carta di prova Stripe.',
     fields: { first_name: 'Nome', last_name: 'Cognome', email: 'Email', phone: 'Telefono', line1: 'Indirizzo e numero civico', line2: 'Interno, scala o altre indicazioni (facoltativo)', postal_code: 'CAP', city: 'Città', province: 'Provincia (sigla)' },
 };
@@ -51,6 +54,24 @@ const fields: Array<{ key: 'first_name' | 'last_name' | 'email' | 'phone' | 'lin
     { key: 'city', label: copy.fields.city, autocomplete: 'address-level2', max: 100 },
     { key: 'province', label: copy.fields.province, autocomplete: 'address-level1', max: props.checkoutLocale === 'es' ? 100 : 2 },
 ];
+function validateField(event: Event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    input.setCustomValidity('');
+    if (event.type !== 'invalid') return;
+
+    const es = props.checkoutLocale === 'es';
+    const { valueMissing, typeMismatch, patternMismatch } = input.validity;
+    if (valueMissing && input.type === 'checkbox') {
+        input.setCustomValidity(es ? 'Marca esta casilla para continuar.' : 'Seleziona questa casella per continuare.');
+    } else if (valueMissing) {
+        input.setCustomValidity(es ? 'Completa este campo.' : 'Compila questo campo.');
+    } else if (typeMismatch && input.type === 'email') {
+        input.setCustomValidity(es ? 'Introduce un correo electrónico válido.' : 'Inserisci un indirizzo email valido.');
+    } else if (patternMismatch && input.name === 'postal_code') {
+        input.setCustomValidity(es ? 'Introduce un código postal de 5 cifras.' : 'Inserisci un CAP di 5 cifre.');
+    }
+}
 </script>
 
 <template>
@@ -61,6 +82,7 @@ const fields: Array<{ key: 'first_name' | 'last_name' | 'email' | 'phone' | 'lin
     </a>
     <h1 class="mt-5 text-3xl font-bold">{{ copy.title }}</h1>
     <p class="mt-2 text-neutral-400">{{ copy.subtitle }}</p>
+    <StripeSecurity v-if="quote && !unavailable" class="mt-5" :es="checkoutLocale === 'es'" />
     <p v-if="isTest" class="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-200">{{ copy.test }}</p>
 
     <section v-if="unavailable || !quote" class="mt-8 rounded-xl border border-red-400/40 p-6" role="alert">
@@ -71,7 +93,7 @@ const fields: Array<{ key: 'first_name' | 'last_name' | 'email' | 'phone' | 'lin
             <span class="sr-only">{{ copy.backProducts }}</span>
         </a>
     </section>
-    <form v-else class="mt-8 grid items-start gap-8 lg:grid-cols-[1.2fr_1fr]" @submit.prevent="submit">
+    <form v-else :lang="checkoutLocale" @invalid.capture="validateField" @input="validateField" @change="validateField" class="mt-8 grid items-start gap-8 lg:grid-cols-[1.2fr_1fr]" @submit.prevent="submit">
         <section class="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5 sm:p-7">
             <h2 class="text-xl font-semibold">{{ copy.customer }}</h2>
             <div class="mt-6 grid gap-5 sm:grid-cols-2">
@@ -105,7 +127,9 @@ const fields: Array<{ key: 'first_name' | 'last_name' | 'email' | 'phone' | 'lin
                 <div class="flex justify-between gap-4"><dt>{{ copy.shipping }}</dt><dd class="font-medium text-emerald-300">{{ copy.included }}</dd></div>
                 <div class="flex justify-between gap-4 border-t border-neutral-700 pt-4 text-xl font-bold"><dt>{{ copy.total }}</dt><dd class="text-amber-400">{{ orderMoney(quote.total_amount) }}</dd></div>
             </dl>
-            <label class="flex items-start gap-3 text-sm leading-6"><input v-model="form.reviewed" type="checkbox" required class="mt-1 h-4 w-4 shrink-0 accent-amber-400" />{{ copy.reviewed }}</label>
+            <label class="flex items-start gap-3 text-sm leading-6"><input v-model="form.reviewed" type="checkbox" required class="mt-1 h-4 w-4 shrink-0 accent-amber-400" />
+                <span>{{ copy.reviewed }} <a :href="copy.termsUrl" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline underline-offset-2">{{ copy.terms }}</a>.</span>
+            </label>
             <p v-if="form.errors.reviewed" role="alert" class="text-sm text-red-300">{{ form.errors.reviewed }}</p>
             <p v-if="form.errors.country" role="alert" class="text-sm text-red-300">{{ form.errors.country }}</p>
             <p v-if="(form.errors as Record<string, string>).items" role="alert" class="text-sm text-red-300">{{ (form.errors as Record<string, string>).items }}</p>

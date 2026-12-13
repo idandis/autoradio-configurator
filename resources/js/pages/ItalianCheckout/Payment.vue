@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StripeSecurity from './StripeSecurity.vue';
 import { Head } from '@inertiajs/vue3';
 import axios from 'axios';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
@@ -20,8 +21,10 @@ const props = defineProps<{
     };
 }>();
 const copy = props.checkoutLocale === 'es' ? {
+    secure: 'Pago seguro y protegido',
     title: 'Pago', testTitle: 'Pago de prueba', back: 'Volver al configurador', testIntro: 'Estás utilizando Stripe en modo de prueba. No se cargará ningún importe real.', unavailable: 'El pago todavía no está disponible. Tu pedido está guardado.', stripeUnavailable: 'Stripe no está disponible.', sessionUnavailable: 'La sesión no está disponible.', loadError: 'No se puede cargar el pago. Tu pedido está guardado: inténtalo de nuevo.', loading: 'Cargando el pago…', retry: 'Reintentar', reload: 'Recargar página', order: 'Tu pedido', quantity: 'Cantidad', imports: 'Costes de importación', products: 'Productos', discount: 'Descuento', shipping: 'Entrega', included: 'Incluida', total: 'Total', testCard: 'Para la prueba utiliza la tarjeta 4242 4242 4242 4242, una fecha futura y un CVC de 3 cifras. No utilices una tarjeta real.', verify: 'Comprobar el estado del pedido',
 } : {
+    secure: 'Pagamento sicuro e protetto',
     title: 'Pagamento', testTitle: 'Pagamento di prova', back: 'Torna al configuratore', testIntro: 'Stai usando Stripe in modalità test. Nessun importo reale verrà addebitato.', unavailable: 'Il pagamento non è ancora disponibile. Il tuo ordine è salvato.', stripeUnavailable: 'Stripe non disponibile.', sessionUnavailable: 'Sessione non disponibile.', loadError: 'Impossibile caricare il pagamento. Il tuo ordine è salvato: riprova tra poco.', loading: 'Caricamento del pagamento…', retry: 'Riprova', reload: 'Ricarica pagina', order: 'Il tuo ordine', quantity: 'Quantità', imports: 'Costi di importazione', products: 'Prodotti', discount: 'Sconto', shipping: 'Spedizione', included: 'Inclusa', total: 'Totale', testCard: 'Per la prova usa la carta 4242 4242 4242 4242, una scadenza futura e un CVC di 3 cifre. Non usare una carta reale.', verify: 'Verifica lo stato dell’ordine',
 };
 const loading = ref(false);
@@ -79,15 +82,18 @@ onBeforeUnmount(() => { generation++; embedded?.destroy(); });
     <h1 class="text-3xl font-bold">{{ isTest ? copy.testTitle : copy.title }}</h1>
     <p v-if="isTest" class="mt-3 text-neutral-400">{{ copy.testIntro }}</p>
     <div class="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section class="min-w-0 rounded-2xl border border-neutral-700 bg-white p-2 text-neutral-900 sm:p-4" aria-label="Pagamento Stripe">
-            <p v-if="loading" role="status" class="p-6 text-center">{{ copy.loading }}</p>
-            <div v-if="error" class="space-y-4 p-6" role="alert">
-                <p>{{ error }}</p>
-                <button v-if="publishableKey" type="button" class="rounded-lg bg-neutral-900 px-4 py-3 text-white" @click="mountPayment">{{ copy.retry }}</button>
-                <button v-else type="button" class="rounded-lg bg-neutral-900 px-4 py-3 text-white" @click="reloadPage">{{ copy.reload }}</button>
-            </div>
-            <div id="stripe-checkout" />
-        </section>
+        <div class="min-w-0 space-y-4">
+            <StripeSecurity :es="checkoutLocale === 'es'" />
+            <section class="min-w-0 rounded-2xl border border-neutral-700 bg-white p-2 text-neutral-900 sm:p-4" :aria-label="copy.secure">
+                <p v-if="loading" role="status" class="p-6 text-center">{{ copy.loading }}</p>
+                <div v-if="error" class="space-y-4 p-6" role="alert">
+                    <p>{{ error }}</p>
+                    <button v-if="publishableKey" type="button" class="rounded-lg bg-neutral-900 px-4 py-3 text-white" @click="mountPayment">{{ copy.retry }}</button>
+                    <button v-else type="button" class="rounded-lg bg-neutral-900 px-4 py-3 text-white" @click="reloadPage">{{ copy.reload }}</button>
+                </div>
+                <div id="stripe-checkout" />
+            </section>
+        </div>
         <aside class="space-y-5 rounded-2xl border border-neutral-700 p-5">
             <h2 class="font-semibold">{{ copy.order }}</h2>
             <p class="break-all text-xs text-neutral-400">{{ order.number }}</p>

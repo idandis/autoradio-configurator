@@ -15,6 +15,19 @@ class ItalianCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_spanish_juke_offer_prices(): void
+    {
+        foreach ([['59404687606104', '486.78', 10, 61732, 32472], ['59404686786904', '617.32', 15, 48678, 23810]] as [$id, $price, $pct, $base, $total]) {
+            $v = $this->variant($price);
+            $v->update(['shopify_variant_id' => $id]);
+            \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => $pct]);
+            $this->get("/checkout/oferta/$id?lang=es")->assertOk()->assertSee(number_format($total / 100, 2, ',', '.').' €')->assertDontSee('−200 €');
+            $items = [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]];
+            $response = $this->post('/checkout', ['items' => $items, 'locale' => 'es', 'stock_offer' => 1])->assertRedirect();
+            $this->get($response->headers->get('Location'))->assertInertia(fn (Assert $page) => $page->where('quote.subtotal_amount', $base)->where('quote.discount_amount', $base - $total)->where('quote.total_amount', $total));
+        }
+    }
+
     public function test_spanish_radio_offer_opens_with_fixed_variant_and_checkout_price(): void
     {
         $v = $this->variant('570.96');
