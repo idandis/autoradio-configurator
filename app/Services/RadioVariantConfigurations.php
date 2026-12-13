@@ -30,9 +30,10 @@ class RadioVariantConfigurations
 
     public function code(string $label): ?string
     {
-        preg_match_all('/(?<![A-Z0-9])(?:SH[\s_-]?(?:422|842|844|888|886)|G20[\s_-]?[CDEF]|T3L(?:[\s_-]+PLUS)?|TS18|T10|T6C|K3|Q?S[12468]|S[57]|T[01]|T[23]CP|P1L?|P[234]CP|W[157])(?![A-Z0-9])/i', $label, $m);
+        preg_match_all('/(?<![A-Z0-9])(?:SH[\s_-]?(?:422|842|844|888|886)|G20[\s_-]?[CDEF]|T3L(?:[\s_-]+PLUS)?|TS18|T10|T6C|K3|Q?S[12468]|S[57]|T[01]|T[23][\s_-]*CP|P1L?|P[234][\s_-]*CP|W[157])(?![A-Z0-9])/i', $label, $m);
         $codes = array_values(array_unique(array_map(function ($code) {
             $code = strtoupper($code);
+            if (preg_match('/^[TP][234][\s_-]*CP$/', $code)) return preg_replace('/[\s_-]+/', '', $code);
             if (preg_match('/^S[12468]$/', $code)) return 'Q'.$code;
             if (str_starts_with($code, 'SH')) return preg_replace('/^SH[\s_-]*/', 'SH', $code);
             if (str_starts_with($code, 'G20')) return preg_replace('/^G20[\s_-]*/', 'G20-', $code);
@@ -55,7 +56,7 @@ class RadioVariantConfigurations
         if (preg_match('/\bSRNUBI\b/i', $context)) return self::SRNUBI_PROFILE;
         if ($this->knownBrand($context)) return self::PROFILE;
         preg_match_all('/\bQ?S[12468]\b/i', $variants, $qs);
-        return count(array_unique(array_map(fn ($code) => preg_replace('/^S/', 'QS', strtoupper($code)), $qs[0]))) >= 2 && preg_match('/\b[TP][23]CP\b/i', $variants)
+        return count(array_unique(array_map(fn ($code) => preg_replace('/^S/', 'QS', strtoupper($code)), $qs[0]))) >= 2 && preg_match('/\b[TP][23][\s_-]*CP\b/i', $variants)
             && preg_match('/\b(?:6115|A100)\b/i', $context.' '.$variants) ? self::PROFILE : null;
     }
 

@@ -20,6 +20,21 @@ use Stripe\Exception\ApiErrorException;
 
 class ItalianCheckoutController extends Controller
 {
+    public function offer(Request $request, string $variant, ItalianCheckout $checkout)
+    {
+        abort_unless(ItalianCheckout::availableForRequest($request), 404);
+        $radio = \App\Models\ConfiguratorVariant::with('product')->where('shopify_variant_id', $variant)->firstOrFail();
+        abort_unless($radio->product?->category === 'screen' && isset(ItalianCheckout::NAVIDAD[$variant]), 404);
+        $items = [['type' => 'variant', 'id' => $radio->id, 'quantity' => 1]];
+        try {
+            $quote = $checkout->quote($items, locale: 'es', stockOffer: true);
+        } catch (ValidationException) {
+            abort(404, 'Oferta no disponible');
+        }
+
+        return response()->view('radio-offer', compact('radio', 'quote'))->header('Cache-Control', 'no-store');
+    }
+
     public function shared(Request $request, string $uuid, ItalianCheckout $checkout): RedirectResponse
     {
         abort_unless(ItalianCheckout::availableForRequest($request), 404);
@@ -52,11 +67,13 @@ class ItalianCheckoutController extends Controller
         $items = $checkout->normalizeItems($request->all(), $allowCustomAmounts, $locale);
         $discount = $checkout->normalizeDiscount($request->all(), $allowCustomAmounts, $locale);
         $importAmount = $checkout->normalizeImportAmount($request->all(), $allowCustomAmounts);
-        $quote = $checkout->quote($items, locale: $locale, customDiscount: $discount, importAmount: $importAmount);
+        $stockOffer = $locale === 'es' && $request->boolean('stock_offer');
+        $quote = $checkout->quote($items, locale: $locale, customDiscount: $discount, importAmount: $importAmount, stockOffer: $stockOffer);
         $drafts = $request->session()->get('italian_checkout_drafts', []);
         // Repeated clicks for the same active cart reuse the same idempotency token.
         foreach ($drafts as $token => $draft) {
             if ($draft['items'] === $items
+                && ($draft['stock_offer'] ?? false) === $stockOffer
                 && ($draft['import_amount'] ?? 0) === $importAmount
                 && ($draft['discount'] ?? null) === $discount
                 && ($draft['locale'] ?? 'it') === $locale
@@ -69,6 +86,7 @@ class ItalianCheckoutController extends Controller
             'items' => $items,
             'discount' => $discount,
             'import_amount' => $importAmount,
+            'stock_offer' => $stockOffer,
             'locale' => $locale,
             'origin' => $request->getSchemeAndHttpHost(),
             'quote_hash' => $checkout->fingerprint($quote),
@@ -91,7 +109,7 @@ class ItalianCheckoutController extends Controller
             $quote = $draft['locked_quote'];
         } else {
             try {
-                $quote = $checkout->quote($draft['items'], locale: $draft['locale'], customDiscount: $draft['discount'], importAmount: $draft['import_amount'] ?? 0);
+                $quote = $checkout->quote($draft['items'], locale: $draft['locale'], customDiscount: $draft['discount'], importAmount: $draft['import_amount'] ?? 0, stockOffer: $draft['stock_offer'] ?? false);
                 $hash = $checkout->fingerprint($quote);
                 $changed = $hash !== $draft['quote_hash'];
                 $request->session()->put("italian_checkout_drafts.$token.quote_hash", $hash);
@@ -153,7 +171,7 @@ class ItalianCheckoutController extends Controller
                 if (ItalianOrder::where('checkout_token', $token)->exists()) {
                     return;
                 }
-                $quote = $draft['locked_quote'] ?? $checkout->quote($draft['items'], lock: true, locale: $draft['locale'], customDiscount: $draft['discount'], importAmount: $draft['import_amount'] ?? 0);
+                $quote = $draft['locked_quote'] ?? $checkout->quote($draft['items'], lock: true, locale: $draft['locale'], customDiscount: $draft['discount'], importAmount: $draft['import_amount'] ?? 0, stockOffer: $draft['stock_offer'] ?? false);
                 if (! hash_equals($checkout->fingerprint($quote), $data['quote_hash'])
                     || ! hash_equals($draft['quote_hash'], $data['quote_hash'])) {
                     throw ValidationException::withMessages(['quote_hash' => $draft['locale'] === 'es'

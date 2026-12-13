@@ -17,7 +17,7 @@ const discounted = computed(() => {
             <del aria-label="Prezzo di listino">{{ format.format(price) }}</del>
             <del aria-label="Prezzo in offerta precedente">{{ format.format(discounted) }}</del>
         </span>
-        <span class="promotion-price__gift">Regalo di Natale −{{ gift / 100 }} €</span>
+        <span class="promotion-price__gift">{{ locale === 'es' ? 'Regalo de Navidad' : 'Regalo di Natale' }} −{{ gift / 100 }} €</span>
         <strong aria-label="Prezzo finale">{{ format.format((Math.round(discounted * 100) - gift) / 100) }}</strong>
     </span>
     <span v-else class="promotion-price">

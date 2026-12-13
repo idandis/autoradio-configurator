@@ -13,6 +13,13 @@ use Illuminate\Validation\ValidationException;
 
 class ItalianCheckout
 {
+    public const NAVIDAD = [
+        '59404687606104' => 10,
+        '59404686786904' => 15,
+        '59404688425304' => 20,
+        '59404535333208' => 10,
+    ];
+
     public static function enabled(): bool
     {
         if (! config('italian_checkout.enabled')) {
@@ -117,7 +124,7 @@ class ItalianCheckout
         return $amount;
     }
 
-    public function quote(array $items, bool $lock = false, string $locale = 'it', ?array $customDiscount = null, int $importAmount = 0): array
+    public function quote(array $items, bool $lock = false, string $locale = 'it', ?array $customDiscount = null, int $importAmount = 0, bool $stockOffer = false): array
     {
         $locale = in_array($locale, ['it', 'es'], true) ? $locale : 'it';
         $lines = [];
@@ -136,10 +143,14 @@ class ItalianCheckout
             if ($item['type'] === 'product' && $product->variants()->exists()) {
                 throw ValidationException::withMessages(['items' => ($locale === 'es' ? 'Selecciona una variante para ' : 'Seleziona una variante per ').$product->localizedTitle($locale).'.']);
             }
-            if ($locale === 'it' && $item['quantity'] > 1 && Schema::hasTable('stock_products')
+            if (($locale === 'it' || $stockOffer) && $item['quantity'] > 1 && Schema::hasTable('stock_products')
                 && $product->variants()->count() <= 1
                 && StockProduct::where('product_handle', $product->handle)->where('quantity', '>', 0)->where('discount_percent', '>', 0)->exists()) {
-                throw ValidationException::withMessages(['items' => 'Questo prodotto in offerta è acquistabile in quantità massima 1.']);
+                throw ValidationException::withMessages(['items' => $locale === 'es' ? 'Solo puedes comprar una unidad de este producto en oferta.' : 'Questo prodotto in offerta è acquistabile in quantità massima 1.']);
+            }
+            $navidad = $locale === 'es' && $stockOffer ? self::NAVIDAD[$variant?->shopify_variant_id] ?? null : null;
+            if ($navidad && (count($items) !== 1 || $item['quantity'] !== 1 || $product->category !== 'screen')) {
+                throw ValidationException::withMessages(['items' => 'Esta oferta es válida para una sola radio.']);
             }
             $price = $variant ? $variant->price : $product->price_min;
             if ($price === null || ! preg_match('/^\d{1,8}(?:\.\d{1,2})?$/', (string) $price)) {
@@ -156,7 +167,9 @@ class ItalianCheckout
                 'id' => $item['id'],
                 'product_handle' => $product->handle,
                 'variant_key' => $variant ? StockProduct::variantKey($variant) : null,
-                'title' => $product->localizedTitle($locale),
+                'title' => $navidad
+                    ? (string) str($product->localizedTitle('es'))->before(' – 15% DTO.')->before(' – Navegador')->replace(' STOCK', '')
+                    : $product->localizedTitle($locale),
                 'variant_title' => $variant?->option_value ?: $variant?->title,
                 'sku' => $variant?->sku,
                 'quantity' => $item['quantity'],
@@ -169,10 +182,13 @@ class ItalianCheckout
 
         $subtotal = array_sum(array_column($lines, 'total_amount'));
         $importAmount += array_sum(array_column($lines, 'import_total_amount'));
-        $promotions = $locale === 'it' && Schema::hasTable('stock_products')
+        $promotions = ($locale === 'it' || $stockOffer) && Schema::hasTable('stock_products')
             ? StockProduct::with('product')->where('quantity', '>', 0)->whereIn('product_handle', array_column($lines, 'product_handle'))->get()->keyBy('product_handle')
             : collect();
         $promotions = $promotions->filter(fn ($promotion) => collect($lines)->contains(fn ($line) => $line['product_handle'] === $promotion->product_handle && $promotion->appliesTo($line['variant_key'])));
+        if (isset($navidad) && (int) $promotions->first()?->discount_percent !== $navidad) {
+            throw ValidationException::withMessages(['items' => 'La oferta ya no está disponible.']);
+        }
         // Same automatic tiers already shown by the configurator, calculated in cents.
         if ($promotions->isNotEmpty()) {
             $discount = 0;
@@ -185,11 +201,11 @@ class ItalianCheckout
                 $percentage = (int) $promotion->discount_percent;
                 $discount += intdiv($line['total_amount'] * $percentage + 50, 100);
                 if ($percentage > 0) $labels[] = ($locale === 'es' ? 'Oferta ' : 'Offerta ').$percentage.'%';
-                $gift = $promotion->christmasDiscountCents();
+                $gift = isset($navidad) ? 20000 : $promotion->christmasDiscountCents();
                 $unitOffer = $line['unit_amount'] - intdiv($line['unit_amount'] * $percentage + 50, 100);
                 if ($gift > 0 && $unitOffer - $gift >= 50) {
                     $discount += $gift * $line['quantity'];
-                    $labels[] = 'Regalo di Natale';
+                    $labels[] = $locale === 'es' ? 'Regalo de Navidad' : 'Regalo di Natale';
                 }
             }
             $label = $labels ? implode(' + ', array_unique($labels)) : null;

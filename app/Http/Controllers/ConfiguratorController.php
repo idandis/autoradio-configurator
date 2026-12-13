@@ -111,12 +111,15 @@ class ConfiguratorController extends Controller
         $stockProduct = null;
         $stockSelection = null;
         if ($request->has('stock')) {
+            $stock = (string) $request->string('stock');
             $stockProduct = ConfiguratorProduct::with('variants')
-                ->whereKey($request->integer('stock'))
+                ->when(str_starts_with($stock, 'handle:'),
+                    fn ($q) => $q->where('handle', substr($stock, 7)),
+                    fn ($q) => $q->whereKey($request->integer('stock')))
                 ->whereIn('category', ['screen', 'camera', 'speaker', 'accessory'])
                 ->whereHas('stock', fn ($query) => $query->where('quantity', '>', 0))
                 ->firstOrFail();
-            app()->setLocale('it');
+            app()->setLocale($request->query('lang') === 'es' ? 'es' : 'it');
             $fields = $this->vehicleFields($stockProduct);
             $vehicle = collect($vehicleImageResolver->vehicleEntries($fields['brand'], $fields['model']))
                 ->first(fn ($entry) => mb_strtolower(trim($entry['model'])) !== 'universal');
@@ -263,7 +266,7 @@ class ConfiguratorController extends Controller
             'translations' => trans('configurator'),
             'sharedConfiguration' => $sharedConfiguration,
             'stockSelection' => $stockSelection,
-            'promotionProducts' => app()->getLocale() === 'it' ? \App\Models\StockProduct::publicProducts()->map(fn ($p) => ['id' => $p['id'], 'discountPercent' => $p['discountPercent'], 'christmasDiscountCents' => $p['christmasDiscountCents'], 'discountVariantId' => $p['discountVariantId'], 'singleQuantity' => $p['singleQuantity']]) : [],
+            'promotionProducts' => (app()->getLocale() === 'it' || $stockSelection) ? \App\Models\StockProduct::publicProducts()->map(fn ($p) => ['id' => $p['id'], 'discountPercent' => $p['discountPercent'], 'christmasDiscountCents' => $p['christmasDiscountCents'], 'discountVariantId' => $p['discountVariantId'], 'singleQuantity' => $p['singleQuantity']]) : [],
             'stockChoices' => $stockProduct ? $this->customProductOptions(collect([$stockProduct])) : [],
             'customProducts' => $this->customProductOptions($requiredCustomProducts)
                 ->filter(fn (array $product) => $requiredCustomKeys->contains($product['key']))

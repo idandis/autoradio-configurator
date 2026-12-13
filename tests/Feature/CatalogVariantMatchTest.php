@@ -28,6 +28,36 @@ class CatalogVariantMatchTest extends TestCase
             'meta' => ['source_url' => 'https://es.aliexpress.com/item/123.html']]);
     }
 
+    public function test_assisted_matching_prefers_cam_a_and_uses_dvr_b_only_without_cam_b(): void
+    {
+        $p = $this->product();
+        $a = $p->variants()->create(['title' => '4CORE 2G-32G-A', 'price' => 500]);
+        $b = $p->variants()->create(['title' => '4CORE 2G-32G-B', 'price' => 500]);
+        $result = app(\App\Services\CatalogPriceUpdater::class)->apply($p->id, [
+            ['source_id' => '123', 'sku_id' => 'cam-a', 'label' => '2-32G CAM A', 'cost' => '120.00', 'attr' => ''],
+            ['source_id' => '123', 'sku_id' => 'dvr-a', 'label' => '2-32G DVR A', 'cost' => '100.00', 'attr' => ''],
+            ['source_id' => '123', 'sku_id' => 'dvr-b', 'label' => '2-32G DVR B', 'cost' => '110.00', 'attr' => ''],
+        ], null, null, true, true);
+        $this->assertSame(0, $result['skipped']);
+        $this->assertSame('cam-a', $a->fresh()->meta['source_sku_id']);
+        $this->assertSame('dvr-b', $b->fresh()->meta['source_sku_id']);
+    }
+
+    public function test_assisted_matching_keeps_low_and_high_separate_with_local_a_b_suffixes(): void
+    {
+        $p = $this->product();
+        $low = $p->variants()->create(['title' => '8Core 8G 128G Low-A', 'price' => 500]);
+        $high = $p->variants()->create(['title' => '8Core 8G 128G High-B', 'price' => 500]);
+        $profile = \App\Services\RadioVariantConfigurations::PROFILE;
+        $result = app(\App\Services\CatalogPriceUpdater::class)->apply($p->id, [
+            ['source_id' => '123', 'sku_id' => 'low', 'label' => 'QS8 Low · Francia', 'cost' => '120.00', 'attr' => '', 'configuration_profile' => $profile],
+            ['source_id' => '123', 'sku_id' => 'high', 'label' => 'QS8 High · Francia', 'cost' => '130.00', 'attr' => '', 'configuration_profile' => $profile],
+        ], null, null, true, true);
+        $this->assertSame(0, $result['skipped']);
+        $this->assertSame('low', $low->fresh()->meta['source_sku_id']);
+        $this->assertSame('high', $high->fresh()->meta['source_sku_id']);
+    }
+
     private function response(): array
     {
         return ['ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [

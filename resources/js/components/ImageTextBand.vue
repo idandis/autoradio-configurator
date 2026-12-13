@@ -4,7 +4,7 @@ const props = defineProps<{ src: string; busy: boolean; error?: string }>();
 const emit = defineEmits<{ save: [file: File]; cancel: [] }>();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const text = ref('');
-const font = ref(40);
+const font = ref(8);
 const position = ref(100);
 const ready = ref(false);
 const error = ref('');
@@ -18,7 +18,7 @@ const draw = () => {
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.drawImage(source, 0, 0);
     const pad = Math.max(8, c.width * 0.025);
-    let fs = font.value;
+    let fs = c.width * font.value / 100;
     const wrap = () => {
         ctx.font = `600 ${fs}px Arial, sans-serif`;
         const lines: string[] = [];
@@ -46,7 +46,6 @@ onMounted(() => {
     source.onload = () => {
         if (!canvas.value) return;
         canvas.value.width = source.naturalWidth; canvas.value.height = source.naturalHeight;
-        font.value = Math.max(12, Math.min(100, Math.round(source.naturalWidth * 0.04)));
         ready.value = true; draw();
     };
     source.onerror = () => { error.value = 'Immagine non disponibile.'; };
@@ -85,7 +84,7 @@ const save = () => {
                 <h2 class="font-semibold">TESTO</h2>
                 <label class="mt-3 block text-sm">Testo bianco<textarea v-model="text" maxlength="500" rows="2" :disabled="busy" class="mt-1 w-full rounded border bg-background p-2" placeholder="Scrivi il testo della banda" /></label>
                 <div class="my-3 flex flex-wrap gap-4 text-sm">
-                    <label class="flex items-center gap-2">Dimensione testo<input v-model.number="font" type="range" min="12" max="100" :disabled="busy" />{{ font }} px</label>
+                    <label class="flex items-center gap-2">Dimensione testo<input v-model.number="font" type="range" min="1" max="40" step="0.5" :disabled="busy" />{{ font }}%</label>
                     <label class="flex items-center gap-2">Posizione verticale<input v-model.number="position" type="range" min="0" max="100" step="0.1" :disabled="busy" /></label>
                 </div>
                 <canvas ref="canvas" class="mx-auto block h-auto max-h-[60vh] max-w-full touch-none cursor-ns-resize" @pointerdown="start" @pointermove="move" @pointerup="moving = false" @pointercancel="moving = false" />

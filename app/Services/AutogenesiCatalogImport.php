@@ -17,7 +17,7 @@ class AutogenesiCatalogImport
         $drafts = collect();
         try {
             $count = DB::transaction(function () use (&$created, &$drafts) {
-                $drafts = AutogenesiProduct::where('status', 'draft')->orderBy('id')->lockForUpdate()->get();
+                $drafts = AutogenesiProduct::pendingApproval()->orderBy('id')->lockForUpdate()->get();
                 if ($drafts->isEmpty()) throw new RuntimeException('Nessuna bozza da importare.');
                 foreach ($drafts as $draft) {
                     try {
@@ -105,6 +105,10 @@ class AutogenesiCatalogImport
                     'vehicle_compatibilities' => $source->metadata['vehicle_compatibilities'] ?? [],
                     'gallery_images' => array_values(array_unique($gallery)), 'original_dashboard_images' => $dashboard,
                     'autogenesi' => ['source_id' => $source->source_id, 'source_url' => $source->source_url, 'additional_source_urls' => $source->metadata['additional_source_urls'] ?? [], 'draft_id' => $source->id, 'imported_at' => now()->toIso8601String()]]);
+                if (isset($source->metadata['supplier_replacement'])) {
+                    $meta['supplier_replacement'] = $source->metadata['supplier_replacement'];
+                    $meta['source_url'] = $source->source_url;
+                }
                 if ($product->exists && $product->title !== $source->title) {
                     $product->fill(['title_it' => null, 'title_en' => null]);
                 }
@@ -129,7 +133,7 @@ class AutogenesiCatalogImport
                 $product->variants()->whereNotIn('sku', array_column($source->variants, 'sku'))->delete();
                 $metadata = $source->metadata;
                 $metadata['configurator_import'] = ['product_id' => $product->id, 'imported_at' => now()->toIso8601String(), 'images' => count($gallery), 'variants' => count($source->variants)];
-                $source->update(['metadata' => $metadata, 'images' => $images]);
+                $source->update(['status' => 'imported', 'metadata' => $metadata, 'images' => $images]);
 
                 return $product->fresh('variants');
             });

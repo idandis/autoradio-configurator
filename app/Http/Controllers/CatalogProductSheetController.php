@@ -35,7 +35,7 @@ class CatalogProductSheetController extends Controller
             'ai_generated' => (bool) ($im['ai_generated'] ?? false), 'web_sources' => $im['web_sources'] ?? [], 'local_only' => false,
             'role' => $im['role'], 'source_url' => $im['source_url'] ?? null, 'width' => $im['width'], 'height' => $im['height'],
         ], $p->images, array_keys($p->images));
-        return Inertia::render('Autogenesi', ['reimportImagesResult' => session('reimport_images_result'), 'yearRangeChanged' => session('year_range_changed'), 'autogenesiCandidates' => session('autogenesi_candidates', []), 'catalogEdit' => true, 'catalogCategory' => $product->category, 'catalogRadio' => app(\App\Services\CatalogPriceUpdater::class)->isRadio($product), 'products' => [$data], 'local' => app()->environment('local'), 'batches' => [], 'detectionMaxYear' => now()->year - 1]);
+        return Inertia::render('Autogenesi', ['compatibilityLinkCheck' => session('compatibility_link_check'), 'reimportImagesResult' => session('reimport_images_result'), 'yearRangeChanged' => session('year_range_changed'), 'autogenesiCandidates' => session('autogenesi_candidates', []), 'catalogEdit' => true, 'catalogCategory' => $product->category, 'catalogRadio' => app(\App\Services\CatalogPriceUpdater::class)->isRadio($product), 'products' => [$data], 'local' => app()->environment('local'), 'batches' => [], 'detectionMaxYear' => now()->year - 1]);
     }
 
     public function action(Request $request, ConfiguratorProduct $product, ?int $index = null)

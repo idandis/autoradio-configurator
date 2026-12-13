@@ -88,6 +88,7 @@ Route::match(['get', 'post'], '/checkout/italiano/{path?}', function (Request $r
 })->where('path', '.*');
 
 Route::prefix('checkout')->name('italian-checkout.')->middleware('throttle:30,1')->group(function () {
+    Route::get('/oferta/{variant}', [ItalianCheckoutController::class, 'offer'])->whereNumber('variant')->name('offer');
     Route::post('/', [ItalianCheckoutController::class, 'start'])->name('start');
     Route::get('/quote/{uuid}', [ItalianCheckoutController::class, 'shared'])->whereUuid('uuid')->name('shared');
     Route::get('/{token}', [ItalianCheckoutController::class, 'show'])->whereUuid('token')->name('show');
@@ -214,6 +215,14 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
     Route::get('/imported-products/{product}/variant-matcher', [ImportedProductsController::class, 'variantMatcher'])->name('imported-products.variant-matcher');
     Route::post('/imported-products/{product}/find-with-autogenesi', [\App\Http\Controllers\CatalogVariantMatchController::class, 'findWithAutogenesi'])->middleware('throttle:3,1')->name('imported-products.find-with-autogenesi');
     Route::get('/autogenesi', [AutogenesiController::class, 'index'])->name('autogenesi.index');
+    Route::get('/autogenesi/{product}/variant-matcher', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'page'])->whereNumber('product')->name('autogenesi.variant-matcher');
+    Route::match(['get', 'post'], '/autogenesi/{product}/supplier-variants', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'show'])->whereNumber('product')->middleware('throttle:10,1');
+    Route::post('/autogenesi/{product}/supplier-variants/{action}', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'mutate'])->whereNumber('product')->where('action', 'add|add-manual|attempt|recreate|recreate-same|create-version')->middleware('throttle:10,1');
+    Route::post('/autogenesi/{product}/variants/{variant}/supplier-match', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'mutate'])->defaults('action', 'match')->whereNumber(['product', 'variant'])->middleware('throttle:10,1');
+    Route::patch('/autogenesi/{product}/variants/{variant}/supplier-match', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'mutate'])->defaults('action', 'rename')->whereNumber(['product', 'variant']);
+    Route::delete('/autogenesi/{product}/variants/{variant}/supplier-match', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'mutate'])->defaults('action', 'delete')->whereNumber(['product', 'variant']);
+    Route::post('/autogenesi/{product}/variants/{variant}/reprice', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'mutate'])->defaults('action', 'reprice')->whereNumber(['product', 'variant']);
+    Route::patch('/autogenesi/{product}/variants', [\App\Http\Controllers\AutogenesiVariantMatchController::class, 'mutate'])->defaults('action', 'price')->whereNumber('product');
     Route::post('/autogenesi/sync-shopify-ids', [AutogenesiController::class, 'syncShopifyIds'])->name('autogenesi.sync-shopify-ids');
     Route::get('/autogenesi/aliexpress/callback', [\App\Http\Controllers\AutogenesiAliExpressController::class, 'callback'])->name('autogenesi.aliexpress.callback');
     Route::get('/autogenesi/aliexpress/status', [\App\Http\Controllers\AutogenesiAliExpressController::class, 'status'])->name('autogenesi.aliexpress.status');

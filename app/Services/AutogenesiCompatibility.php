@@ -48,6 +48,25 @@ class AutogenesiCompatibility
         return ['vehicle' => $vehicle, 'entries' => $entries, 'warnings' => count($entries) !== count($copy['compatibilities'] ?? []) ? ['Alcune compatibilità senza riscontro sono state escluse.'] : []];
     }
 
+    public function appendVerified(array $existing, array $verified, string $url): array
+    {
+        $added = [];
+        foreach ($verified as $entry) {
+            $covered = collect($existing)->contains(fn ($known) =>
+                mb_strtolower($known['brand']) === mb_strtolower($entry['brand'])
+                && mb_strtolower($known['model']) === mb_strtolower($entry['model'])
+                && $known['year_from'] <= $entry['year_from']
+                && $known['year_to'] >= $entry['year_to']);
+            if ($covered) continue;
+
+            $entry['source_url'] = $url;
+            $existing[] = $entry;
+            $added[] = $entry;
+        }
+
+        return [$existing, $added];
+    }
+
     private function normalize(string $value): string
     {
         return mb_strtolower(trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8'))));

@@ -1,0 +1,201 @@
+{% capture cards %}
+  {% for block in section.blocks %}
+    {% assign p = block.settings.product %}
+    {% assign vid = block.settings.variant | strip %}
+    {% assign v = p.first_available_variant %}
+    {% if vid != blank %}
+      {% assign id_num = vid | plus: 0 %}
+      {% assign v = p.variants | where: 'id', id_num | first %}
+    {% endif %}
+    {% assign pct = block.settings.percent %}
+    {% assign reduction = v.price | times: pct | plus: 50 | divided_by: 100 %}
+    {% assign offer = v.price | minus: reduction %}
+    {% assign final_price = offer | minus: 20000 %}
+    {% if v.available and final_price >= 50 and cart.currency.iso_code == 'EUR' %}
+      {% assign pic = v.featured_image | default: p.featured_image %}
+      <a href="https://config.autoradiocanario.com/checkout/oferta/{{ v.id }}?lang=es" {{ block.shopify_attributes }}>
+        <small>En stock<br>Envío rápido y gratis a toda España</small>
+        {% if pic %}{{ pic | image_url: width: 720 | image_tag: loading: 'lazy', widths: '320,480,720' }}{% endif %}
+        <strong>{{ block.settings.headline | default: p.title | escape }}</strong>
+        {% unless p.has_only_default_variant %}<span>{{ v.title | escape }}</span>{% endunless %}
+        <div>
+          <s>{{ v.price | money }}</s> <s>{{ offer | money }}</s>
+          <em>Regalo de Navidad −200 €</em>
+          <b>{{ final_price | money_with_currency }}</b>
+        </div>
+        <span class="rn-link">Comprar</span>
+      </a>
+    {% elsif request.design_mode %}
+      <div {{ block.shopify_attributes }}>Seleziona un prodotto e una variante con scorte disponibili.</div>
+    {% endif %}
+  {% endfor %}
+{% endcapture %}
+{% assign cards = cards | strip %}
+{% if cards != blank %}
+<section class="rn-xmas">
+  <div class="rn-garland" aria-hidden="true">
+    {% for i in (1..6) %}<div class="rn-garland__swag">{% for j in (1..4) %}<span class="rn-garland__bulb"></span>{% endfor %}</div>{% endfor %}
+  </div>
+  <div class="rn-snow" aria-hidden="true">
+    {% for i in (1..32) %}<i style="left:{{ i | times: 37 | modulo: 100 }}%;animation-delay:-{{ i | times: 7 | modulo: 13 }}s;animation-duration:{{ i | modulo: 6 | plus: 9 }}s">❄</i>{% endfor %}
+  </div>
+  <p class="rn-motto">Cada coche tiene derecho a su propia radio</p>
+  <h2>Ofertas de Navidad</h2>
+  <div class="rn-grid">{{ cards }}</div>
+</section>
+<style>
+.rn-garland {
+    position: absolute;
+    inset: -32px 0 auto;
+    z-index: 1;
+    display: flex;
+    height: 32px;
+    pointer-events: none;
+}
+
+.rn-garland__swag {
+    position: relative;
+    flex: 1;
+    height: clamp(58px, 6vw, 84px);
+    box-sizing: border-box;
+    border-bottom: 9px solid #18583d;
+    border-radius: 0 0 50% 50% / 0 0 100% 100%;
+}
+
+.rn-garland__swag::before {
+    position: absolute;
+    inset: 0 0 -4px;
+    border-bottom: 10px dotted #32865a;
+    border-radius: inherit;
+    content: "";
+}
+
+.rn-garland__bulb {
+    position: absolute;
+    width: 9px;
+    height: 13px;
+    border-radius: 45% 45% 55% 55%;
+    background: currentColor;
+    box-shadow: 0 0 7px currentColor;
+    animation: rn-garland-twinkle 4s ease-in-out infinite;
+}
+
+.rn-garland__bulb:nth-child(1) { top: 73%; left: 13%; color: #ff5269; }
+.rn-garland__bulb:nth-child(2) { top: 100%; left: 35%; color: #ffd35a; animation-delay: -1s; }
+.rn-garland__bulb:nth-child(3) { top: 100%; right: 35%; color: #52dcff; animation-delay: -2s; }
+.rn-garland__bulb:nth-child(4) { top: 73%; right: 13%; color: #b98aff; animation-delay: -3s; }
+.rn-garland__swag:nth-child(even) .rn-garland__bulb { animation-direction: reverse; }
+
+.rn-xmas{position:relative;overflow:hidden;background:#101111;color:white;padding:0 4% 42px}
+.rn-xmas::before{content:"";position:absolute;inset:30px 0 auto;height:min(50vw,700px);background:linear-gradient(to top,#101111,transparent 24%),linear-gradient(to right,#101111 40%,transparent 65%),url('{{ "hero-natale.webp" | asset_url }}') right top / min(56vw,780px) auto no-repeat;pointer-events:none}
+.rn-xmas .rn-motto{position:absolute;inset:clamp(60px,7vw,92px) 4% auto;margin:0;text-align:center;text-wrap:balance;font-size:clamp(18px,2vw,30px);font-weight:700;font-style:italic;line-height:1.25;color:#fff;text-shadow:0 2px 6px #000,0 0 14px #000}
+.rn-xmas h2{position:relative;display:flex;align-items:center;width:45%;min-height:clamp(310px,42vw,590px);margin:0;padding:60px 0 0 4%;font-size:clamp(44px,6vw,92px);line-height:1.04;color:white;text-shadow:0 2px 14px #000}
+@media(max-width:749px){
+  .rn-xmas::before{height:110vw;background:linear-gradient(to top,#101111 2%,transparent 36%),url('{{ "hero-natale.webp" | asset_url }}') center top / 100% auto no-repeat}
+  .rn-xmas h2{width:100%;min-height:calc(30px + 104vw);align-items:flex-end;justify-content:center;text-align:center;padding:0 0 24px;font-size:clamp(30px,8vw,52px)}
+}
+.rn-snow{position:absolute;inset:0;pointer-events:none}
+.rn-snow i{position:absolute;top:-30px;opacity:.5;animation:rn-fall linear infinite}
+@keyframes rn-fall{to{top:100%;transform:translateX(32px) rotate(180deg)}}
+@keyframes rn-garland-twinkle{50%{opacity:.45}}
+.rn-grid{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px;max-width:1220px;margin:auto}
+.rn-grid a{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #b39238;background:#191919;color:white;text-decoration:none;border-radius:18px}
+.rn-grid a:is(:hover,:focus-visible){border-color:#ffcc00;box-shadow:0 0 18px #ffcc0040}
+.rn-grid img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain}
+.rn-grid small,.rn-link{padding:8px;border-radius:9px;text-align:center;font-weight:bold}
+.rn-grid small{background:#b91c1c;color:#fff}
+.rn-grid .rn-link{background:#ffcc00;color:#000}
+.rn-grid a div{margin-top:auto}
+.rn-grid s{color:#bbb}
+.rn-grid em{display:block;color:#ff969e;font-style:normal}
+.rn-grid b{display:block;font-size:22px;color:#ffcc00}
+@media(prefers-reduced-motion:reduce){.rn-snow{display:none}.rn-garland__bulb{animation:none}}
+</style>
+{% endif %}
+{% schema %}
+{
+  "name": "Autoradio di Natale",
+  "enabled_on": {
+    "templates": [
+      "index"
+    ]
+  },
+  "max_blocks": 4,
+  "blocks": [
+    {
+      "type": "radio",
+      "name": "Autoradio",
+      "settings": [
+        {
+          "type": "product",
+          "id": "product",
+          "label": "Prodotto"
+        },
+        {
+          "type": "text",
+          "id": "variant",
+          "label": "ID variante",
+          "info": "Se vuoto viene usata la prima variante disponibile."
+        },
+        {
+          "type": "text",
+          "id": "headline",
+          "label": "Titolo breve"
+        },
+        {
+          "type": "range",
+          "id": "percent",
+          "min": 0,
+          "max": 50,
+          "step": 1,
+          "default": 10,
+          "label": "Sconto percentuale"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "Autoradio di Natale",
+      "blocks": [
+        {
+          "type": "radio",
+          "settings": {
+            "product": "2",
+            "variant": "59404687606104",
+            "percent": 10,
+            "headline": "Nissan Juke 2011–2018 · 9,7″ con cámaras 360°"
+          }
+        },
+        {
+          "type": "radio",
+          "settings": {
+            "product": "autoradio-android-14-9-7-8gb-128gb-4g-nissan-juke-2011-2018-infiniti-esq-2014-2019-15-dto",
+            "variant": "59404686786904",
+            "percent": 15,
+            "headline": "Nissan Juke 2011–2018 · 9,7″ 4G"
+          }
+        },
+        {
+          "type": "radio",
+          "settings": {
+            "product": "autoradio-android-14-9-8-core-4gb-32gb-4g-lte-para-vw-mqb-2018-2021-15-dto-stock",
+            "variant": "59404688425304",
+            "percent": 20,
+            "headline": "Volkswagen MQB 2018–2021 · 9″ 4G LTE"
+          }
+        },
+        {
+          "type": "radio",
+          "settings": {
+            "product": "autoradio-android-13-qled-9-con-carplay-y-android-auto-para-hyundai-i20-2014-2018-navegador-gps-wifi-control-volante-4gb-ram-128gb-rom",
+            "variant": "59404535333208",
+            "percent": 10,
+            "headline": "Hyundai i20 2014–2018 · QLED 9″"
+          }
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

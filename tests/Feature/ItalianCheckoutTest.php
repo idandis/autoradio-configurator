@@ -15,6 +15,22 @@ class ItalianCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_spanish_radio_offer_opens_with_fixed_variant_and_checkout_price(): void
+    {
+        $v = $this->variant('570.96');
+        $v->update(['shopify_variant_id' => '59404535333208']);
+        $stock = \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => 10]);
+        $url = '/checkout/oferta/59404535333208?lang=es';
+        $this->get($url)->assertOk()->assertSee('313,86 €')->assertSee('Pago seguro con Stripe')->assertDontSee('<select', false);
+        $items = [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]];
+        $response = $this->post('/checkout', ['items' => $items, 'locale' => 'es', 'stock_offer' => 1])->assertRedirect();
+        $this->get($response->headers->get('Location'))->assertInertia(fn (Assert $page) => $page
+            ->component('ItalianCheckout/Checkout')->where('checkoutLocale', 'es')->where('quote.total_amount', 31386));
+        $this->assertSame(31386, app(ItalianCheckout::class)->quote($items, locale: 'es', stockOffer: true)['total_amount']);
+        $stock->update(['quantity' => 0]);
+        $this->get($url)->assertNotFound();
+    }
+
     public function test_single_variant_offer_rejects_multiple_units_only_in_italian(): void
     {
         $v = $this->variant('200.00');
@@ -59,6 +75,9 @@ class ItalianCheckoutTest extends TestCase
         $this->assertSame(56000, $quote['discount_amount']);
         $this->assertSame(104000, $quote['total_amount']);
         $this->assertSame('Offerta 30% + Regalo di Natale', $quote['discount_label']);
+        $es = $service->quote($items, locale: 'es', stockOffer: true);
+        $this->assertSame(104000, $es['total_amount']);
+        $this->assertSame('Oferta 30% + Regalo de Navidad', $es['discount_label']);
         $stock->update(['discount_percent' => 20]);
         $this->assertSame(44000, $service->quote($items)['discount_amount']);
         $stock->update(['discount_percent' => 0]);

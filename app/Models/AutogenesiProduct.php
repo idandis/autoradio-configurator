@@ -2,10 +2,16 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class AutogenesiProduct extends Model
 {
+    public function scopePendingApproval(Builder $query): Builder
+    {
+        return $query->where('status', 'draft')->whereNull('metadata->configurator_import');
+    }
+
     public function category(): string
     {
         return $this->metadata['category'] ?? 'screen';

@@ -29,6 +29,13 @@ test('text band spans full width, moves vertically and saves white text without 
     await page.waitForFunction(() => document.querySelector('canvas')?.width === 400);
     assert.equal(await save.isEnabled(), false);
     await page.getByRole('textbox').fill('Pantalla 8Core');
+    const size = page.locator('input[type="range"]').first();
+    assert.equal(await size.inputValue(), '8');
+    assert.equal(await size.getAttribute('max'), '40');
+    const initialFont = await page.locator('canvas').evaluate(c => parseFloat(c.getContext('2d').font.match(/([\d.]+)px/)[1]));
+    await size.fill('40');
+    await page.waitForFunction(initial => parseFloat(document.querySelector('canvas').getContext('2d').font.match(/([\d.]+)px/)[1]) > initial, initialFont);
+    await size.fill('8');
     assert.equal(await save.isEnabled(), true);
     const blackBottom = await page.locator('canvas').evaluate(c => [0, 399].every(x => c.getContext('2d').getImageData(x, 249, 1, 1).data[0] === 0));
     assert.equal(blackBottom, true);

@@ -24,6 +24,42 @@ class RadioVariantConfigurationMatchTest extends TestCase
             'meta' => ['source_url' => 'https://es.aliexpress.com/item/123.html']]);
     }
 
+    public function test_cam_and_dvr_letters_match_local_suffixes_without_crossing_versions_or_memory(): void
+    {
+        $s = app(CatalogPriceUpdater::class);
+        $this->assertTrue($s->compatibleNames('4CORE 2G-32G-A', '2-32G CAM A'));
+        $this->assertTrue($s->compatibleNames('4CORE 2G-32G-B', '2-32G DVR B'));
+        $this->assertFalse($s->compatibleNames('4CORE 2G-32G-A', '2-32G CAM B'));
+        $this->assertFalse($s->compatibleNames('4CORE 2G-32G-A', '4-64G CAM A'));
+        $this->assertTrue($s->compatibleNames('8CORE 8G 256G-B', '7862 8-256G DVR B'));
+    }
+
+    public function test_low_and_high_match_the_same_level_despite_a_local_version_suffix(): void
+    {
+        $s = app(CatalogPriceUpdater::class); $profile = RadioVariantConfigurations::PROFILE;
+        $this->assertTrue($s->compatibleNames('8Core 8G 128G Low-A', 'QS8 Low · Francia', $profile));
+        $this->assertTrue($s->compatibleNames('8Core 8G 128G High-B', 'QS8 High · Francia', $profile));
+        $this->assertTrue($s->compatibleNames('8Core 8G 128G Low-A', 'QS8 Lower · Francia', $profile));
+        $this->assertFalse($s->compatibleNames('8Core 8G 128G Low-A', 'QS8 High · Francia', $profile));
+        $this->assertFalse($s->compatibleNames('8Core 8G 128G High-B', 'QS8 Low · Francia', $profile));
+        $this->assertFalse($s->compatibleNames('8Core 8G 128G Low-A', 'QS6 Low · Francia', $profile));
+        $this->assertFalse($s->compatibleNames('8Core 8G 128G Low-A', '8Core 8G 128G Low-B', $profile));
+        $this->assertFalse($s->compatibleNames('8Core 8G 128G Low-A', '8Core 8G 128G Low-B · Francia', $profile));
+        $this->assertTrue($s->compatibleNames('8Core 8G 128G Low-A', '8Core 8G 128G Low-A · Francia', $profile));
+        $this->assertFalse($s->compatibleNames('8Core 8G 128G-A', 'QS8 · Francia', $profile));
+        $this->assertSame('8Core 8G 128G Low', $s->recreatedVariantName('QS8 Low · Francia', $profile));
+        $this->assertSame('8Core 8G 128G High', $s->recreatedVariantName('QS8 High · Francia', $profile));
+    }
+
+    public function test_spaced_cp_codes_keep_their_verified_memory_configuration(): void
+    {
+        $s = app(CatalogPriceUpdater::class); $profile = RadioVariantConfigurations::PROFILE;
+        $this->assertSame('T2CP', app(RadioVariantConfigurations::class)->code('T2 CP High'));
+        $this->assertSame('4Core 2G 32G High', $s->recreatedVariantName('T2 CP High · Francia', $profile));
+        $this->assertTrue($s->compatibleNames('4Core 2G 32G High-B', 'T2 CP High · Francia', $profile));
+        $this->assertFalse($s->compatibleNames('4Core 4G 64G High-B', 'T2 CP High · Francia', $profile));
+    }
+
     private function raw(string $brand, array $labels, string $cpu = ''): array
     {
         return ['ae_item_base_info_dto' => ['subject' => $brand.' car radio '.$cpu],

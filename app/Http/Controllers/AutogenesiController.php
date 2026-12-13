@@ -36,11 +36,11 @@ class AutogenesiController extends Controller
 {
     public function index(Request $request)
     {
-        return Inertia::render('Autogenesi', ['reimportImagesResult' => session('reimport_images_result'), 'local' => app()->environment('local'), 'openDraftId' => $request->integer('draft'), 'chromeImportCompleted' => session('chrome_import_completed'), 'productCategories' => \App\Models\ConfiguratorProduct::CATALOG_TYPES, 'workerError' => session('errors')?->first('worker'), 'detection' => session('autogenesi_detection'), 'detectionMaxYear' => now()->year - 1, 'search' => session('autogenesi_search'), 'directImport' => session('autogenesi_direct_import'),
+        return Inertia::render('Autogenesi', ['compatibilityLinkCheck' => session('compatibility_link_check'), 'reimportImagesResult' => session('reimport_images_result'), 'local' => app()->environment('local'), 'openDraftId' => $request->integer('draft'), 'chromeImportCompleted' => session('chrome_import_completed'), 'productCategories' => \App\Models\ConfiguratorProduct::CATALOG_TYPES, 'workerError' => session('errors')?->first('worker'), 'detection' => session('autogenesi_detection'), 'detectionMaxYear' => now()->year - 1, 'search' => session('autogenesi_search'), 'directImport' => session('autogenesi_direct_import'),
             'shopifyIdSync' => fn () => Cache::get('shopify-id-sync:'.auth()->id()),
             'apiConnection' => app()->environment('local') ? app(\App\Services\AutogenesiAliExpressAuth::class)->status(auth()->id()) : null,
             'batches' => fn () => AutogenesiBatch::with('items')->latest()->limit(10)->get(),
-            'products' => fn () => AutogenesiProduct::where('status', 'draft')->latest()->get()->map(function ($p) {
+            'products' => fn () => AutogenesiProduct::pendingApproval()->latest()->get()->map(function ($p) {
                 $data = $p->toArray();
                 $data['processing_epoch'] = app(\App\Services\ProductSheetProcessing::class)->epoch('draft', $p->id);
                 $entries = $p->metadata['vehicle_compatibilities'] ?? [];
@@ -346,7 +346,7 @@ class AutogenesiController extends Controller
             'vehicles' => 'sometimes|required|array|min:1|max:100', 'vehicles.*.brand' => 'required|string|max:255', 'vehicles.*.model' => 'required|string|max:4000',
             'vehicles.*.year_from' => 'required|integer|min:1|max:65535', 'vehicles.*.year_to' => 'required|integer|gte:vehicles.*.year_from|max:65535',
             'variants' => 'required|array|size:'.count($product->variants), 'variants.*.sku' => 'sometimes|required|string', 'variants.*.label' => 'sometimes|required|string|max:500',
-            'variants.*.supplier_price' => 'sometimes|'.($catalog ? 'nullable' : 'required').'|numeric|gt:0|max:999999|decimal:0,2', 'variants.*.selling_price' => 'nullable|numeric|gt:0|max:999999']);
+            'variants.*.supplier_price' => 'sometimes|nullable|numeric|gt:0|max:999999|decimal:0,2', 'variants.*.selling_price' => 'nullable|numeric|gt:0|max:999999']);
         $variants = $product->variants;
         foreach ($variants as $i => &$variant) {
             if (isset($data['variants'][$i]['sku']) && $data['variants'][$i]['sku'] !== $variant['sku']) {
@@ -374,6 +374,7 @@ class AutogenesiController extends Controller
         unset($variant);
         $variants = $catalog || $product->category() !== 'screen' ? $variants : app(AutogenesiVariants::class)->normalize($variants);
         $vehicleData = [];
+        $linkCheck = null;
         if (isset($data['vehicles'])) {
             $entries = [];
             foreach ($data['vehicles'] as $v) {
@@ -403,24 +404,80 @@ class AutogenesiController extends Controller
             $meta['additional_source_urls'] = array_values(array_unique(array_filter($data['additional_source_urls'], fn ($url) => $url && $url !== $product->source_url)));
             $vehicleData['metadata'] = $meta;
         }
-        if ($catalog && array_key_exists('source_url', $data) && $data['source_url'] !== $product->source_url) {
+        if (array_key_exists('source_url', $data) && ($data['source_url'] ?? '') !== ($product->source_url ?? '')) {
             try {
                 $url = \App\Services\AutogenesiSource::url($data['source_url'] ?? '');
             } catch (\RuntimeException $e) {
                 throw ValidationException::withMessages(['source_url' => $e->getMessage()]);
             }
-            if (\App\Models\ConfiguratorProduct::whereKeyNot($product->id)->where(function ($query) use ($url) {
+            $otherCatalogProducts = \App\Models\ConfiguratorProduct::query();
+            if ($catalog) {
+                $otherCatalogProducts->whereKeyNot($product->id);
+            } else {
+                $otherCatalogProducts->where('handle', '!=', $product->handle);
+            }
+            if ($otherCatalogProducts->where(function ($query) use ($url) {
                 $query->where('meta->source_url', $url)->orWhere('meta->autogenesi->source_url', $url);
-            })->exists()) throw ValidationException::withMessages(['source_url' => 'Questo link è già associato a un altro prodotto.']);
+            })->exists() || (!$catalog && AutogenesiProduct::whereKeyNot($product->id)->where('source_url', $url)->exists())) {
+                throw ValidationException::withMessages(['source_url' => 'Questo link è già associato a un altro prodotto.']);
+            }
             $vehicleData['source_url'] = $url;
             $meta = $vehicleData['metadata'] ?? $product->metadata ?? [];
             $meta['additional_source_urls'] = array_values(array_filter($meta['additional_source_urls'] ?? [], fn ($other) => $other !== $url));
+            abort_unless(app()->environment('local'), 403);
+            set_time_limit(900);
+            $vehicle = array_replace($product->only(['brand', 'model', 'year_from', 'year_to']),
+                array_intersect_key($vehicleData, array_flip(['brand', 'model', 'year_from', 'year_to'])));
+            try {
+                $verified = app(\App\Services\AutogenesiApiImport::class)->compatibilitiesFromLink($url, $request->user()->id, $vehicle);
+            } catch (\Throwable $e) {
+                report($e);
+                $reason = $e instanceof \RuntimeException ? ' '.$e->getMessage() : '';
+                throw ValidationException::withMessages(['source_url' => 'Verifica compatibilità non completata. Il link precedente è ancora attivo.'.$reason]);
+            }
+            $existing = $meta['vehicle_compatibilities'] ?? [];
+            if (!$existing && $vehicle['year_from'] && $vehicle['year_to']) {
+                $existing = array_map(fn ($entry) => $entry + ['year_from' => $vehicle['year_from'], 'year_to' => $vehicle['year_to']],
+                    app(\App\Services\VehicleImageResolver::class)->vehicleEntries($vehicle['brand'], $vehicle['model']));
+            }
+            [$entries, $added] = app(\App\Services\AutogenesiCompatibility::class)->appendVerified($existing, $verified, $url);
+            if ($added) {
+                $fields = app(\App\Services\AutogenesiVehicleTransform::class)->fields($entries);
+                if (mb_strlen($fields['brand']) > 255 || mb_strlen($fields['model']) > 255) {
+                    throw ValidationException::withMessages(['source_url' => 'Le compatibilità trovate superano lo spazio disponibile. Il link precedente è ancora attivo.']);
+                }
+                $vehicleData = array_replace($vehicleData, $fields, [
+                    'year_from' => min(array_column($entries, 'year_from')),
+                    'year_to' => max(array_column($entries, 'year_to')),
+                ]);
+                $meta['vehicle_compatibilities'] = $entries;
+            }
+            $linkCheck = ['product_id' => $product->id, 'added' => array_values(array_unique(array_map(
+                fn ($entry) => $entry['brand'].' '.$entry['model'].' '.$entry['year_from'].'–'.$entry['year_to'], $added,
+            )))];
+            if (!$catalog) {
+                $meta['supplier_replacement'] = ['source_id' => \App\Services\AutogenesiSource::id($url), 'at' => now()->toIso8601String()];
+            }
             $vehicleData['metadata'] = $meta;
         }
-        $product->update($vehicleData + ['title' => $data['title'], 'body_html' => ProductHtml::sanitize($data['body_html'] ?? ''), 'variants' => $variants]);
+        $attributes = $vehicleData + ['title' => $data['title'], 'body_html' => ProductHtml::sanitize($data['body_html'] ?? ''), 'variants' => $variants];
+        if ($linkCheck === null) {
+            $product->update($attributes);
+        } else {
+            DB::transaction(function () use ($product, $attributes) {
+                $current = $product->locked();
+                $fields = ['source_url', 'brand', 'model', 'year_from', 'year_to', 'title', 'body_html', 'variants', 'metadata'];
+                if ($current->only($fields) !== $product->only($fields)) {
+                    throw ValidationException::withMessages(['source_url' => 'La scheda è cambiata durante la verifica. Riaprila e riprova.']);
+                }
+                $current->update($attributes);
+            });
+        }
         app(AutogenesiExport::class)->writeFiles($product->fresh());
 
-        return back()->with('status', $catalog ? 'Scheda prodotto aggiornata nel catalogo.' : 'Bozza aggiornata.');
+        $response = back()->with('status', $catalog ? 'Scheda prodotto aggiornata nel catalogo.' : 'Bozza aggiornata.');
+
+        return $linkCheck === null ? $response : $response->with('compatibility_link_check', $linkCheck);
     }
 
     public function storeVariant(Request $request, AutogenesiProduct $product)
@@ -509,6 +566,10 @@ class AutogenesiController extends Controller
             return back()->with('status', 'Foto aggiornata.');
         } catch (\Throwable $e) {
             report($e);
+
+            if ($e instanceof RequestException && in_array($e->response->json('error.code'), ['credit_balance_exhausted', 'insufficient_quota'], true)) {
+                return back()->withErrors(['image_ai' => 'Quota API OpenAI esaurita. Controlla il saldo e i limiti di spesa nel pannello Billing di OpenAI.']);
+            }
 
             return back()->withErrors(['image_ai' => $e instanceof \RuntimeException ? $e->getMessage() : 'Modifica foto non completata. Verifica la configurazione AI e riprova.']);
         }
@@ -720,7 +781,7 @@ class AutogenesiController extends Controller
 
     public function exportAll(AutogenesiTemplateExport $exporter)
     {
-        $drafts = AutogenesiProduct::where('status', 'draft')->orderBy('id')->get();
+        $drafts = AutogenesiProduct::pendingApproval()->orderBy('id')->get();
         abort_if($drafts->isEmpty(), 409, 'Nessuna bozza da esportare.');
         if ($drafts->contains(fn ($draft) => !$draft->hasExportPrices())) {
             return back()->withErrors(['export' => 'Imposta il prezzo di vendita di ogni variante dei prodotti non radio prima di esportarli.']);

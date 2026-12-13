@@ -67,7 +67,8 @@ class AutogenesiCatalogImportTest extends TestCase
         }
         $this->assertSame($product->meta['gallery_images'][1], $product->meta['original_dashboard_images'][0]['url']);
         $this->assertSame($product->id, $draft->fresh()->metadata['configurator_import']['product_id']);
-        $this->assertSame('draft', $draft->fresh()->status);
+        $this->assertSame('imported', $draft->fresh()->status);
+        $this->get('/autogenesi')->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page->has('products', 0));
         $this->assertSame('', app(AutogenesiTemplateExport::class)->rows($draft->fresh())[0]['ID']);
         $this->getJson('/configurator/catalog/products/'.$product->id)->assertOk()
             ->assertJsonPath('product.images.0', $product->image_url)
@@ -76,6 +77,22 @@ class AutogenesiCatalogImportTest extends TestCase
             ->assertJsonPath('products.0.id', $product->id)
             ->assertJsonPath('products.0.originalDashboardImages.0.url', $product->meta['gallery_images'][1]);
         Http::assertNothingSent();
+    }
+
+    public function test_previously_approved_products_are_excluded_from_drafts_and_bulk_import(): void
+    {
+        $approved = $this->draft();
+        $this->post('/autogenesi/'.$approved->id.'/import-configurator')->assertSessionHasNoErrors();
+        $approved->update(['status' => 'draft']);
+        $pending = $this->draft('456');
+
+        $this->get('/autogenesi')->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->has('products', 1)->where('products.0.id', $pending->id));
+        $this->post('/autogenesi/import-all-configurator')->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('configurator_products', 2);
+        $this->assertModelExists($approved);
+        $this->assertModelMissing($pending);
+        $this->get('/autogenesi')->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page->has('products', 0));
     }
 
     public function test_dashboard_letters_follow_photo_names_on_import_and_update(): void
@@ -142,6 +159,7 @@ class AutogenesiCatalogImportTest extends TestCase
         $this->assertDatabaseCount('configurator_variants', 0);
         $this->assertSame([], Storage::disk('public')->allFiles());
         $this->assertArrayNotHasKey('configurator_import', $draft->fresh()->metadata);
+        $this->assertSame('draft', $draft->fresh()->status);
     }
 
     public function test_catalog_import_rejects_missing_price_and_requires_local_admin(): void

@@ -2,7 +2,7 @@
 import { Head } from '@inertiajs/vue3';
 import CatalogVariantMatcher from '@/components/CatalogVariantMatcher.vue';
 
-defineProps<{ product: { id: number; title: string }; allowReplacement: boolean }>();
+defineProps<{ product: { id: number; title: string }; allowReplacement: boolean; draft?: boolean }>();
 
 </script>
 
@@ -15,6 +15,6 @@ defineProps<{ product: { id: number; title: string }; allowReplacement: boolean 
                 <p class="text-sm text-muted-foreground">Confronto tra varianti app e AliExpress</p>
             </div>
         </div>
-        <CatalogVariantMatcher :product-id="product.id" :allow-replacement="allowReplacement" auto-load />
+        <CatalogVariantMatcher :product-id="product.id" :allow-replacement="allowReplacement" :draft="draft" auto-load />
     </main>
 </template>

@@ -52,6 +52,31 @@ class CatalogPriceUpdater
         return $out;
     }
 
+    public function recreationOffers(array $offers, bool $sameNames = false): array
+    {
+        $eligible = [];
+        foreach ($offers as $offer) {
+            $name = $sameNames ? $this->supplierVariantName($offer['label'])
+                : $this->recreatedVariantName($offer['label'], $offer['configuration_profile'] ?? null, $offer['source_id']);
+            if ($offer['sku_id'] === '' || $name === null) continue;
+            if (!isset($eligible[$name])
+                || (bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) > (bool) preg_match('/\bDVR\b/iu', $offer['label'])
+                || ((bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) === (bool) preg_match('/\bDVR\b/iu', $offer['label'])
+                    && (float) $offer['cost'] < (float) $eligible[$name]['cost'])) {
+                $eligible[$name] = [...$offer, 'clean_name' => $name];
+            }
+        }
+        return array_values($eligible);
+    }
+
+    private function supplierVariantName(string $label): ?string
+    {
+        $name = preg_replace('/\bChina\s+Mainland\b/iu', '', $label);
+        $parts = array_filter(array_map('trim', preg_split('/\s*·\s*/u', $name)), fn ($part) => $part !== '');
+        $name = implode(' · ', $parts);
+        return $name !== '' ? mb_substr($name, 0, 255) : null;
+    }
+
     private function attributes(string $sku): string
     {
         preg_match_all('/(?:^|;)\s*(\d+):(-?\d+)/', $sku, $m, PREG_SET_ORDER);
@@ -99,10 +124,16 @@ class CatalogPriceUpdater
             if ($profile === RadioVariantConfigurations::PROFILE && app(RadioVariantConfigurations::class)->code($label) === 'P1L') $cores = 4;
         }
         if ($platform = $this->platform($label)) {
-            return ($this->qualcomm($label) ? 'Qualcomm ' : '').$ram.'G '.$rom.'G '.$platform;
+            return ($this->qualcomm($label) ? 'Qualcomm ' : '').$ram.'G '.$rom.'G '.$platform.(($level = $this->variantLevel($label)) ? ' '.ucfirst($level) : '');
         }
 
-        return ($cores ? $cores.'Core ' : '').$ram.'G '.$rom.'G'.(($version = $this->variantVersion($label)) ? '-'.$version : '');
+        return ($cores ? $cores.'Core ' : '').$ram.'G '.$rom.'G'.(($level = $this->variantLevel($label)) ? ' '.ucfirst($level) : '').(($version = $this->variantVersion($label)) ? '-'.$version : '');
+    }
+
+    private function variantLevel(string $label): ?string
+    {
+        if (preg_match('/\b(?:LOWER|LOW)\b/iu', $label)) return 'low';
+        return preg_match('/\b(?:HIGHER|HIGH)\b/iu', $label) ? 'high' : null;
     }
 
     private function mappedMemory(string $label, ?string $source): ?array
@@ -118,7 +149,8 @@ class CatalogPriceUpdater
     public function variantVersion(string $label): ?string
     {
         $label = preg_replace('/(?<![A-Z0-9])G20[\s_-]?[CDEF](?![A-Z0-9])/iu', '', $label);
-        if (preg_match('/-([A-Z])$/u', trim($label), $m)
+        if (preg_match('/-([A-Z])(?=$|[\s·,;])/u', trim($label), $m)
+            || preg_match('/\b(?:CAM(?:ERA)?|DVR|AHD|LOW|HIGH)\s+([A-Z])(?=$|[\s·,;])/iu', $label, $m)
             || preg_match('/\b(?:MODEL(?:LO)?|VERSION(?:E)?|TYPE|TIPO)\s*[-:]?\s*([A-Z])\b/iu', $label, $m)
             || preg_match('/\)\s*[- ]?\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)
             || preg_match('/\b(?:16|32|64|128|256|512|1024)\s*G(?:B)?\s*[- ]\s*([A-Z])(?=$|[\s·,;])/iu', $label, $m)
@@ -193,6 +225,10 @@ class CatalogPriceUpdater
     private function preferPlainOffer(array $matches, string $local): array
     {
         if (count($matches) < 2) return $matches;
+        if (!preg_match('/\bDVR\b/iu', $local)) {
+            $plain = array_values(array_filter($matches, fn ($offer) => !preg_match('/\bDVR\b/iu', $offer['label'])));
+            if ($plain) $matches = $plain;
+        }
         $features = ['CAM(?:ERA)?|C[AÁ]MARA', 'AHD\w*', 'HDT\w*', 'DVR', '360', 'AI', '2K', '4K', 'QLED', 'OLED', '4G', 'DAB\+?', 'TPMS', 'OBD\w*'];
         $scores = [];
         foreach ($matches as $i => $offer) {
@@ -204,6 +240,11 @@ class CatalogPriceUpdater
         }
         $best = min($scores);
         return array_values(array_filter($matches, fn ($offer, $i) => $scores[$i] === $best, ARRAY_FILTER_USE_BOTH));
+    }
+
+    public function preferredOffers(array $matches, string $local): array
+    {
+        return $this->preferCheapestIdenticalOffer($this->nearestWarehouse($this->preferPlainOffer($matches, $local)));
     }
 
     private function preferCheapestIdenticalOffer(array $matches): array
@@ -220,10 +261,10 @@ class CatalogPriceUpdater
         $platform = $this->platform($local);
         if ($platform !== $this->platform($supplier)) return false;
         if ($platform && $this->qualcomm($local) !== $this->qualcomm($supplier)) return false;
-        if ($this->variantVersion($local) !== $this->variantVersion($supplier)) return false;
-        $level = fn (string $name) => preg_match('/\b(?:LOWER|LOW)\b/iu', $name) ? 'low'
-            : (preg_match('/\b(?:HIGHER|HIGH)\b/iu', $name) ? 'high' : null);
-        if ($level($local) !== $level($supplier)) return false;
+        $level = $this->variantLevel($local);
+        if ($level !== $this->variantLevel($supplier)) return false;
+        $localVersion = $this->variantVersion($local); $supplierVersion = $this->variantVersion($supplier);
+        if ($localVersion !== $supplierVersion && !($level && ($localVersion === null || $supplierVersion === null))) return false;
         $rules = app(RadioVariantConfigurations::class);
         $a = $rules->resolve($local, $profile, $this->memory($local), $this->cores($local, $profile));
         $b = $rules->resolve($supplier, $profile, $this->memory($supplier), $this->cores($supplier, $profile));
@@ -237,7 +278,7 @@ class CatalogPriceUpdater
             return $normalize($local) !== '' && $normalize($local) === $normalize($supplier);
         }
         if ($memory !== $b['memory']) return false;
-        foreach (['2K', '4K', 'QLED', 'OLED', 'HIGH', 'LOW', 'PRO'] as $feature) {
+        foreach (['2K', '4K', 'QLED', 'OLED', 'PRO'] as $feature) {
             if (preg_match('/\b'.$feature.'\b/i', $local) && !preg_match('/\b'.$feature.'\b/i', $supplier)) return false;
         }
         if (preg_match('/\b(?:CAM|CAMERA|CÁMARA)\b/iu', $local) && !preg_match('/\b(?:CAM|CAMERA|CÁMARA)\b/iu', $supplier)) return false;
@@ -296,9 +337,7 @@ class CatalogPriceUpdater
                     $candidates[$v->id] = $matches;
                     continue;
                 }
-                $matches = $this->preferPlainOffer($matches, $v->title ?: $v->option_value ?: '');
-                $matches = $this->nearestWarehouse($matches);
-                $matches = $this->preferCheapestIdenticalOffer($matches);
+                $matches = $this->preferredOffers($matches, $v->title ?: $v->option_value ?: '');
                 $candidates[$v->id] = $matches;
                 if (count($matches) === 1) {
                     $key = $matches[0]['source_id'].':'.($matches[0]['sku_id'] ?: $matches[0]['attr']);

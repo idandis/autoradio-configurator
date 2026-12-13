@@ -249,9 +249,16 @@ class AutogenesiApiImport
                 'specifications' => $specs, 'images' => $descriptionImages]];
     }
 
-    public function regenerateDescription(AutogenesiProduct $product, int $user): array
+    public function compatibilitiesFromLink(string $url, int $user, array $vehicle): array
     {
-        $parts = parse_url($product->source_url); $host = strtolower($parts['host'] ?? '');
+        $analysis = $this->analyzeDescription($url, $user, $vehicle);
+
+        return app(AutogenesiCompatibility::class)->resolve($analysis['manifest'], $analysis['copy'], $vehicle)['entries'];
+    }
+
+    private function analyzeDescription(string $url, int $user, array $vehicle): array
+    {
+        $parts = parse_url($url); $host = strtolower($parts['host'] ?? '');
         if (!in_array($parts['scheme'] ?? '', ['https', 'http'], true) || !preg_match('/(?:^|\.)aliexpress\.com$/D', $host)
             || !preg_match('~/item/(\d+)\.html~', $parts['path'] ?? '', $m)) throw new RuntimeException('Serve un link prodotto AliExpress valido.');
         $data = app(AutogenesiAliExpressApi::class)->product($user, $m[1]);
@@ -279,22 +286,31 @@ class AutogenesiApiImport
                 'specifications' => $specs, 'images' => $descriptionImages];
             $manifest = ['source_title' => data_get($data, 'ae_item_base_info_dto.subject', ''), 'description' => $source,
                 'images' => $gallery, 'variants' => $this->variants($data)];
-            $copy = app(AutogenesiDescription::class)->generate($manifest, $product->only(['brand', 'model', 'year_from', 'year_to']), $dir, false);
-            $body = ProductHtml::sanitize($copy['body_html']);
-            if (!trim(strip_tags($body))) throw new RuntimeException('La generazione non contiene una descrizione valida: testo precedente conservato.');
-            $changed = $body !== $product->body_html;
-            \Illuminate\Support\Facades\DB::transaction(function () use ($product, $copy, $source, $warnings, $body, $changed) {
-                $current = $product->locked();
-                if ($current->body_html !== $product->body_html) throw new RuntimeException('La descrizione è stata modificata durante la generazione: riapri la scheda e riprova.');
-                $meta = $current->metadata;
-                if ($changed) $meta['previous_copy'] = ['title' => $current->title, 'body_html' => $current->body_html];
-                $meta['description_source'] = $source;
-                $meta['description_generation'] = ['id' => (string) Str::uuid(), 'generated_at' => now()->toIso8601String(), 'source_url' => $product->source_url, 'changed' => $changed];
-                $meta['description_notes'] = array_values(array_unique(array_merge($warnings, $copy['notes'] ?? [])));
-                $current->update(['body_html' => $body, 'metadata' => $meta]);
-            });
-            return ['changed' => $changed, 'notes' => array_values(array_unique(array_merge($warnings, $copy['notes'] ?? [])))];
+            $copy = app(AutogenesiDescription::class)->generate($manifest, $vehicle, $dir, false);
+            return ['manifest' => $manifest, 'copy' => $copy, 'warnings' => $warnings];
         } finally { File::deleteDirectory($dir); }
+    }
+
+    public function regenerateDescription(AutogenesiProduct $product, int $user): array
+    {
+        ['manifest' => $manifest, 'copy' => $copy, 'warnings' => $warnings] = $this->analyzeDescription(
+            $product->source_url, $user, $product->only(['brand', 'model', 'year_from', 'year_to']),
+        );
+        $source = $manifest['description'];
+        $body = ProductHtml::sanitize($copy['body_html']);
+        if (!trim(strip_tags($body))) throw new RuntimeException('La generazione non contiene una descrizione valida: testo precedente conservato.');
+        $changed = $body !== $product->body_html;
+        \Illuminate\Support\Facades\DB::transaction(function () use ($product, $copy, $source, $warnings, $body, $changed) {
+            $current = $product->locked();
+            if ($current->body_html !== $product->body_html) throw new RuntimeException('La descrizione è stata modificata durante la generazione: riapri la scheda e riprova.');
+            $meta = $current->metadata;
+            if ($changed) $meta['previous_copy'] = ['title' => $current->title, 'body_html' => $current->body_html];
+            $meta['description_source'] = $source;
+            $meta['description_generation'] = ['id' => (string) Str::uuid(), 'generated_at' => now()->toIso8601String(), 'source_url' => $product->source_url, 'changed' => $changed];
+            $meta['description_notes'] = array_values(array_unique(array_merge($warnings, $copy['notes'] ?? [])));
+            $current->update(['body_html' => $body, 'metadata' => $meta]);
+        });
+        return ['changed' => $changed, 'notes' => array_values(array_unique(array_merge($warnings, $copy['notes'] ?? [])))];
     }
 
     public function reimportImages(AutogenesiProduct $product, int $user): array

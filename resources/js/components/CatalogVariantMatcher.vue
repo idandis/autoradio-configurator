@@ -5,7 +5,9 @@ import CopyProductTitle from '@/components/CopyProductTitle.vue';
 
 type LocalVariant = { id: number; label: string; sku: string | null; price: string | null; rule_price?: string | null; supplier_label?: string | null; supplier_cost?: string | null; source_id: string | null; sku_id: string | null };
 type SupplierVariant = { source_id: string; sku_id: string; label: string; cost: string | null; minimum?: string | null; available: boolean; recreate_name: string | null; url: string };
-const props = defineProps<{ productId: number; allowReplacement?: boolean; autoLoad?: boolean }>();
+const props = defineProps<{ productId: number; allowReplacement?: boolean; autoLoad?: boolean; draft?: boolean }>();
+const baseUrl = computed(() => `${props.draft ? '/autogenesi' : '/imported-products'}/${props.productId}`);
+const sheetUrl = computed(() => props.draft ? `/autogenesi?draft=${props.productId}` : `${baseUrl.value}/sheet`);
 const opened = ref(false);
 const busy = ref(false);
 const selected = ref<number | null>(null);
@@ -29,7 +31,7 @@ function back() {
         window.opener.location.reload();
         window.close();
     }
-    if (!window.closed) window.location.href = `/imported-products/${props.productId}/sheet`;
+    if (!window.closed) window.location.href = sheetUrl.value;
 }
 function refreshParent() {
     if (props.autoLoad) window.opener?.postMessage({ type: 'catalog-price-update-changed' }, window.location.origin);
@@ -55,7 +57,7 @@ async function load(useNew = false) {
     adding.value = false;
     comparison.value = null; message.value = ''; previewUrl.value = '';
     try {
-        comparison.value = await request(`/imported-products/${props.productId}/supplier-variants`, useNew ? { source_url: replacementUrl.value.trim() } : undefined);
+        comparison.value = await request(`${baseUrl.value}/supplier-variants`, useNew ? { source_url: replacementUrl.value.trim() } : undefined);
         sortApp();
         if (useNew) previewUrl.value = comparison.value?.aliexpress[0]?.url || replacementUrl.value.trim();
     }
@@ -66,7 +68,7 @@ async function match(supplier: SupplierVariant) {
     if ((selected.value === null && !adding.value) || busy.value || !supplier.available || !comparison.value) return;
     busy.value = true; error.value = ''; message.value = '';
     try {
-        const data = await request(adding.value ? `/imported-products/${props.productId}/supplier-variants/add` : `/imported-products/${props.productId}/variants/${selected.value}/supplier-match`, { source_id: supplier.source_id, sku_id: supplier.sku_id, ...(adding.value ? { title: newTitle.value.trim() } : {}), ...(previewUrl.value ? { replacement_url: previewUrl.value } : {}) });
+        const data = await request(adding.value ? `${baseUrl.value}/supplier-variants/add` : `${baseUrl.value}/variants/${selected.value}/supplier-match`, { source_id: supplier.source_id, sku_id: supplier.sku_id, ...(adding.value ? { title: newTitle.value.trim() } : {}), ...(previewUrl.value ? { replacement_url: previewUrl.value } : {}) });
         if (adding.value) comparison.value.app.push(data.app_variant);
         else {
             const local = comparison.value.app.find(v => v.id === selected.value);
@@ -87,7 +89,7 @@ async function addManual() {
     if (busy.value || !comparison.value || !title) return;
     busy.value = true; error.value = ''; message.value = '';
     try {
-        const data = await request(`/imported-products/${props.productId}/supplier-variants/add-manual`, { title });
+        const data = await request(`${baseUrl.value}/supplier-variants/add-manual`, { title });
         comparison.value.app.push(data.app_variant);
         sortApp();
         adding.value = false; newTitle.value = ''; message.value = data.message;
@@ -99,7 +101,7 @@ async function removeVariant(variant: LocalVariant) {
     if (busy.value || !comparison.value || comparison.value.app.length < 2) return;
     busy.value = true; error.value = ''; message.value = '';
     try {
-        const data = await request(`/imported-products/${props.productId}/variants/${variant.id}/supplier-match`, undefined, 'DELETE');
+        const data = await request(`${baseUrl.value}/variants/${variant.id}/supplier-match`, undefined, 'DELETE');
         comparison.value.app = comparison.value.app.filter(v => v.id !== variant.id);
         if (selected.value === variant.id) selected.value = null;
         message.value = data.message;
@@ -114,7 +116,7 @@ function savePrice(variant: LocalVariant) {
     }
     const value = Number(variant.price).toFixed(2);
     busy.value = true; error.value = ''; message.value = '';
-    router.patch(`/imported-products/${props.productId}/variants`, { variants: [{ id: variant.id, price: value }] }, {
+    router.patch(`${baseUrl.value}/variants`, { variants: [{ id: variant.id, price: value }] }, {
         preserveScroll: true, preserveState: true,
         onSuccess: () => { variant.price = value; sortApp(); message.value = 'Prezzo finale modificato e salvato nel DB.'; refreshParent(); },
         onError: errors => { error.value = Object.values(errors).join(' ') || 'Prezzo non salvato.'; },
@@ -125,7 +127,7 @@ async function reprice(variant: LocalVariant) {
     if (busy.value || (variant.supplier_cost == null && (!variant.source_id || !variant.sku_id))) return;
     busy.value = true; error.value = ''; message.value = '';
     try {
-        const data = await request(`/imported-products/${props.productId}/variants/${variant.id}/reprice`, {});
+        const data = await request(`${baseUrl.value}/variants/${variant.id}/reprice`, {});
         variant.price = data.price; variant.rule_price = data.rule_price; variant.supplier_cost = data.pricing.supplier_cost;
         sortApp(); message.value = `${data.message} Regola ${data.pricing.rule_version}: costo ${data.pricing.supplier_cost} € + ricarico ${data.pricing.markup} € + costi fissi aggiuntivi ${data.pricing.extra_fixed_costs} € + dogana ${data.pricing.customs_estimate} € = ${data.price} €.`;
         refreshParent();
@@ -137,7 +139,7 @@ async function saveName(variant: LocalVariant) {
     if (!variant.label.trim()) { error.value = 'Inserisci il nome variante.'; return; }
     busy.value = true; error.value = ''; message.value = '';
     try {
-        const data = await request(`/imported-products/${props.productId}/variants/${variant.id}/supplier-match`, { title: variant.label.trim() }, 'PATCH');
+        const data = await request(`${baseUrl.value}/variants/${variant.id}/supplier-match`, { title: variant.label.trim() }, 'PATCH');
         variant.label = data.title; message.value = data.message;
         refreshParent();
     } catch (e) { error.value = e instanceof Error ? e.message : 'Nome non salvato.'; }
@@ -147,7 +149,7 @@ async function attempt() {
     if (busy.value || !comparison.value) return;
     busy.value = true; error.value = ''; message.value = ''; selected.value = null; adding.value = false;
     try {
-        const data = await request(`/imported-products/${props.productId}/supplier-variants/attempt`, previewUrl.value ? { source_url: previewUrl.value } : {});
+        const data = await request(`${baseUrl.value}/supplier-variants/attempt`, previewUrl.value ? { source_url: previewUrl.value } : {});
         comparison.value.app = data.app; sortApp(); message.value = data.message;
         refreshParent();
     } catch (e) { error.value = e instanceof Error ? e.message : 'Abbinamento non riuscito.'; }
@@ -157,7 +159,7 @@ async function recreate(same = false) {
     if (busy.value || !comparison.value) return;
     busy.value = true; error.value = ''; message.value = ''; selected.value = null; adding.value = false;
     try {
-        const data = await request(`/imported-products/${props.productId}/supplier-variants/${same ? 'recreate-same' : 'recreate'}`, previewUrl.value ? { source_url: previewUrl.value } : {});
+        const data = await request(`${baseUrl.value}/supplier-variants/${same ? 'recreate-same' : 'recreate'}`, previewUrl.value ? { source_url: previewUrl.value } : {});
         comparison.value.app = data.app;
         sortApp();
         message.value = data.message;
@@ -169,7 +171,7 @@ async function createVersion() {
     if (busy.value || !comparison.value) return;
     busy.value = true; error.value = ''; message.value = ''; selected.value = null; adding.value = false;
     try {
-        const data = await request(`/imported-products/${props.productId}/supplier-variants/create-version`, {});
+        const data = await request(`${baseUrl.value}/supplier-variants/create-version`, {});
         comparison.value.app = data.app; sortApp(); message.value = data.message;
         refreshParent();
     } catch (e) { error.value = e instanceof Error ? e.message : 'Creazione versione non riuscita.'; }
@@ -190,7 +192,7 @@ async function createVersion() {
                 <button v-if="opened && comparison" type="button" :disabled="busy" class="shrink-0 rounded border border-amber-400 bg-amber-400/15 px-3 py-2 text-sm font-medium text-amber-200 disabled:opacity-40" @click="recreate(true)">CREA UGUALE</button>
                 <button v-if="opened && comparison" type="button" :disabled="busy || !comparison.app.length" class="shrink-0 rounded border border-violet-400/50 bg-violet-400/10 px-3 py-2 text-sm disabled:opacity-40" @click="createVersion">Crea versione varianti</button>
                 <a v-if="supplierUrl" :href="supplierUrl" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 rounded border px-3 py-2 text-sm">Apri scheda fornitore AliExpress ↗</a>
-                <a v-if="opened && comparison" :href="`/imported-products/${productId}/sheet`" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 rounded border px-3 py-2 text-sm">Apri scheda prodotto ↗</a>
+                <a v-if="opened && comparison" :href="sheetUrl" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 rounded border px-3 py-2 text-sm">Apri scheda prodotto ↗</a>
             </div>
         </div>
         <form v-if="showReplacement" class="mt-3 space-y-2" @submit.prevent="load(true)">

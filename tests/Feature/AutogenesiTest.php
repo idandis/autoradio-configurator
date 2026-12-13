@@ -1430,6 +1430,38 @@ class AutogenesiTest extends TestCase
             ->where('products.0.metadata.variant_acquisition.detected', 5));
     }
 
+    public function test_draft_can_replace_its_main_product_link(): void
+    {
+        $draft = $this->import();
+        $url = 'https://es.aliexpress.com/item/1005012345678901.html';
+        $this->mock(\App\Services\AutogenesiApiImport::class)->shouldReceive('compatibilitiesFromLink')->once()
+            ->with($url, \Mockery::type('int'), \Mockery::type('array'))->andReturn([]);
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->patch('/autogenesi/'.$draft->id, [
+                'title' => $draft->title, 'body_html' => $draft->body_html, 'variants' => $draft->variants,
+                'source_url' => $url, 'additional_source_urls' => [$url],
+            ])->assertSessionHasNoErrors();
+
+        $updated = $draft->fresh();
+        $this->assertSame($url, $updated->source_url);
+        $this->assertSame($draft->source_id, $updated->source_id);
+        $this->assertSame([], $updated->metadata['additional_source_urls']);
+    }
+
+    public function test_draft_keeps_link_when_compatibility_verification_fails(): void
+    {
+        $draft = $this->import();
+        $this->mock(\App\Services\AutogenesiApiImport::class)->shouldReceive('compatibilitiesFromLink')->once()
+            ->andThrow(new \RuntimeException('Descrizione non disponibile.'));
+        $this->actingAs(User::factory()->create(['is_admin' => true]))->patch('/autogenesi/'.$draft->id, [
+            'title' => 'Titolo modificato', 'body_html' => $draft->body_html, 'variants' => $draft->variants,
+            'source_url' => 'https://es.aliexpress.com/item/1005012345678901.html',
+        ])->assertSessionHasErrors('source_url');
+
+        $this->assertSame($draft->source_url, $draft->fresh()->source_url);
+        $this->assertSame($draft->title, $draft->fresh()->title);
+    }
+
     public function test_draft_saves_extra_product_links_without_changing_original_source(): void
     {
         $p = $this->import();

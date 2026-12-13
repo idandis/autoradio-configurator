@@ -3198,10 +3198,10 @@ const selectedProductDiscounts = computed(() => discountProducts.value.flatMap((
     if (promotion && gift > 0) {
         const value = Math.floor((cents * promotion.discountPercent + 50) / 100) + gift * p.quantity;
         const label = `${promotion.discountPercent}% + ${euroFormatter.value.format(gift * p.quantity / 100)}`;
-        return [{ ...p, code: 'Offerta e Regalo di Natale', kind: 'fixed' as const, label, value, amount: value / 100 }];
+        return [{ ...p, code: props.locale === 'es' ? 'Oferta y regalo de Navidad' : 'Offerta e Regalo di Natale', kind: 'fixed' as const, label, value, amount: value / 100 }];
     }
     const d = hasPromotions.value
-        ? (promotion && promotion.discountPercent > 0 ? { code: 'Offerta', kind: 'percentage' as const, value: String(promotion.discountPercent) } : null)
+        ? (promotion && promotion.discountPercent > 0 ? { code: props.locale === 'es' ? 'Oferta' : 'Offerta', kind: 'percentage' as const, value: String(promotion.discountPercent) } : null)
         : productDiscounts.value[p.key];
     if (!d?.code.trim()) return [];
     const value = Math.round(Number(d.value.replace(',', '.')) * 100);
@@ -3304,7 +3304,7 @@ const discountLabel = computed(() => {
 const onlineTotal = computed(() => productsSubtotal.value + customImportTotal.value - discountAmount.value);
 const estimatedTotal = computed(() => onlineTotal.value + installationCost.value);
 
-const usesItalianCheckout = computed(() => customQuoteActive.value || hasPromotions.value);
+const usesItalianCheckout = computed(() => (props.locale === 'es' && !!props.stockSelection) || customQuoteActive.value || hasPromotions.value);
 const italianCheckoutLocale = computed(() => props.locale === 'es' ? 'es' : 'it');
 const localCheckoutCopy = computed(() => props.locale === 'es' ? {
     action: 'Ir al pago',
@@ -4130,6 +4130,7 @@ const goToCheckout = async () => {
         persistConfiguratorState();
         italianCheckoutBusy.value = true;
         router.post('/checkout', {
+            stock_offer: !!props.stockSelection,
             items: italianCheckoutItems.value,
             custom_discount: italianCheckoutDiscount.value,
             import_amount: Math.round(customImportTotal.value * 100),

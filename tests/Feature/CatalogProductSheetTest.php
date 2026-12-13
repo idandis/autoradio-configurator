@@ -72,11 +72,30 @@ class CatalogProductSheetTest extends TestCase
     {
         $p = $this->product(); $v = $p->variants()->firstOrFail();
         $url = 'https://es.aliexpress.com/item/456.html';
+        $this->mock(\App\Services\AutogenesiAliExpressApi::class)->shouldReceive('product')->once()->with(auth()->id(), '456')->andReturn([
+            'ae_item_base_info_dto' => ['subject' => 'Radio Ford y Mazda', 'detail' => '<p>Ford Fiesta 2009–2016. Ford Fusion 2008–2012. Mazda 2 2009–2014.</p>'],
+            'ae_item_properties' => ['ae_item_property' => [['attr_name' => 'Tipo', 'attr_value' => 'Radio']]],
+        ]);
+        $this->mock(\App\Services\AutogenesiDescription::class)->shouldReceive('generate')->once()->andReturn([
+            'body_html' => '<p>Testo nuovo</p>',
+            'compatibilities' => [
+                ['brand' => 'Ford', 'model' => 'Fiesta', 'year_from' => 2009, 'year_to' => 2016, 'evidence' => 'Ford Fiesta 2009–2016'],
+                ['brand' => 'Ford', 'model' => 'Fusion', 'year_from' => 2008, 'year_to' => 2012, 'evidence' => 'Ford Fusion 2008–2012'],
+                ['brand' => 'Mazda', 'model' => '2', 'year_from' => 2009, 'year_to' => 2014, 'evidence' => 'Mazda 2 2009–2014'],
+                ['brand' => 'Ford', 'model' => 'Focus', 'year_from' => 2014, 'year_to' => 2017, 'evidence' => 'Ford Focus 2014–2017'],
+            ],
+        ]);
         $this->patch('/imported-products/'.$p->id.'/sheet', [
             'title' => $p->title, 'body_html' => $p->body_html, 'source_url' => $url,
             'variants' => [['sku' => 'CAT-'.$v->id, 'label' => $v->title, 'supplier_price' => '100.00', 'selling_price' => '310.25']],
         ])->assertSessionHasNoErrors();
-        $this->assertSame($url, $p->fresh()->meta['source_url']);
+        $updated = $p->fresh();
+        $this->assertSame($url, $updated->meta['source_url']);
+        $this->assertSame('FORD | MAZDA', $updated->brand);
+        $this->assertSame('1:Fiesta | 1:Fusion | 2:2', $updated->model);
+        $this->assertSame(2017, (int) $updated->year_to);
+        $this->assertSame('<p>Originale</p>', $updated->body_html);
+        $this->assertSame(['Fiesta', 'Fusion', '2'], array_column($updated->meta['vehicle_compatibilities'], 'model'));
         $this->get('/imported-products/'.$p->id.'/sheet')->assertInertia(fn (Assert $page) => $page->where('products.0.source_url', $url));
     }
 

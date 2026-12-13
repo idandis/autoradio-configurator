@@ -338,19 +338,7 @@ class CatalogVariantMatchController extends Controller
         catch (\RuntimeException $e) { return response()->json(['message' => $e->getMessage()], 422); }
         $rows = data_get($raw, 'ae_item_sku_info_dtos.ae_item_sku_info_d_t_o', []);
         if (isset($rows['sku_id'])) $rows = [$rows];
-        $eligible = [];
-        foreach ($offers as $offer) {
-            $name = $sameNames
-                ? $this->supplierVariantName($offer['label'])
-                : $updater->recreatedVariantName($offer['label'], $offer['configuration_profile'] ?? null, $source);
-            if ($offer['sku_id'] === '' || $name === null) continue;
-            if (!isset($eligible[$name])
-                || (bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) > (bool) preg_match('/\bDVR\b/iu', $offer['label'])
-                || ((bool) preg_match('/\bDVR\b/iu', $eligible[$name]['label']) === (bool) preg_match('/\bDVR\b/iu', $offer['label'])
-                    && (float) $offer['cost'] < (float) $eligible[$name]['cost']))
-                $eligible[$name] = [...$offer, 'clean_name' => $name];
-        }
-        $eligible = array_values($eligible);
+        $eligible = $updater->recreationOffers($offers, $sameNames);
         if (!$eligible) throw ValidationException::withMessages(['variants' => $sameNames
             ? 'Nessuna variante con nome e costo EUR verificabili. Le varianti attuali non sono state modificate.'
             : 'Nessuna variante con RAM, ROM e costo EUR verificabili. Le varianti attuali non sono state modificate.']);
@@ -392,14 +380,6 @@ class CatalogVariantMatchController extends Controller
             'supplier_label' => $v->meta['supplier_variant_label'] ?? null, 'supplier_cost' => $v->meta['variant_cost'] ?? null,
         ]);
         return response()->json(['message' => "Varianti ricreate: {$result['created']}. Escluse: {$result['excluded']}. Prezzi ricalcolati dalla regola attiva.", 'app' => $app, ...$result]);
-    }
-
-    private function supplierVariantName(string $label): ?string
-    {
-        $name = preg_replace('/\bChina\s+Mainland\b/iu', '', $label);
-        $parts = array_filter(array_map('trim', preg_split('/\s*·\s*/u', $name)), fn ($part) => $part !== '');
-        $name = implode(' · ', $parts);
-        return $name !== '' ? mb_substr($name, 0, 255) : null;
     }
 
     public function destroy(ConfiguratorProduct $product, ConfiguratorVariant $variant)
