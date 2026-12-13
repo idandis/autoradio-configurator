@@ -15,6 +15,52 @@ class ItalianCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_checkout_requires_both_contact_fields(): void
+    {
+        [$token, $hash] = $this->start($this->variant());
+        foreach (['email', 'phone'] as $field) {
+            $this->post("/checkout/$token", [...$this->customer($hash), $field => ''])
+                ->assertSessionHasErrors($field);
+        }
+        $this->assertDatabaseCount('italian_orders', 0);
+    }
+
+    public function test_international_juke_offer_uses_english_even_with_spanish_language_hint(): void
+    {
+        $v = $this->variant('617.32');
+        $v->update(['shopify_variant_id' => '59404686786904']);
+        \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => 15]);
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        foreach (['lang=en&country=GB', 'lang=es&country=IT', 'country=au', 'lang=en'] as $query) {
+            $this->get("/checkout/oferta/59404686786904?$query")->assertOk()
+                ->assertSee('Edit product')->assertSee('8 GB RAM')->assertSee('Christmas offer')
+                ->assertSee('€275.50')->assertSee('€35.00')->assertSee('Continue to checkout · €310.50')
+                ->assertDontSee('Modifica scheda')->assertDontSee('En stock')->assertDontSee('Continuar al pago');
+        }
+        $this->get('/checkout/oferta/59404686786904?country=ES&lang=en')->assertSee('Continuar al pago · 275,50 €');
+    }
+
+    public function test_international_offer_shipping_is_enforced(): void
+    {
+        $v = $this->variant('570.96');
+        $v->update(['shopify_variant_id' => '59404535333208']);
+        \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => 10]);
+        $this->get('/checkout/oferta/59404535333208?lang=en&country=GB')->assertOk()->assertSee('WhatsApp')->assertSee('€35.00')->assertSee('€250.00')->assertDontSee('gratis');
+        $response = $this->post('/checkout', [
+            'items' => [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]],
+            'locale' => 'en', 'stock_offer' => 1, 'destination' => 'GB',
+        ])->assertRedirect();
+        $token = basename($response->headers->get('Location'));
+        $this->get("/checkout/$token")->assertInertia(fn (Assert $page) => $page->where('checkoutLocale', 'en')->where('destination', 'GB')->where('quote.shipping_amount', 3500)->where('quote.total_amount', 25000));
+        $data = [...$this->customer(session("italian_checkout_drafts.$token.quote_hash")), 'postal_code' => 'SW1A 1AA', 'province' => '', 'shipping_amount' => 0];
+        $this->post("/checkout/$token", [...$data, 'country' => 'ES'])->assertSessionHasErrors('country');
+        $this->post("/checkout/$token", [...$data, 'country' => 'GB'])->assertSessionHasNoErrors()->assertRedirect();
+        $order = ItalianOrder::sole();
+        $this->assertSame('GB', $order->shipping_address['country']);
+        $this->assertSame(3500, $order->shipping_amount);
+        $this->assertSame(25000, $order->total_amount);
+    }
+
     public function test_spanish_half_price_offers(): void
     {
         foreach ([['59404687606104', '486.78', 10, 64200, 32100], ['59404686786904', '617.32', 15, 55100, 27550], ['59404688425304', '447.74', 20, 36000, 18000], ['59404535333208', '570.96', 10, 43000, 21500]] as [$id, $price, $pct, $base, $total]) {
@@ -23,6 +69,8 @@ class ItalianCheckoutTest extends TestCase
             \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => $pct]);
             $this->get("/checkout/oferta/$id?lang=es")->assertOk()->assertSee(number_format($total / 100, 2, ',', '.').' €')->assertSee('50 % de descuento')->assertDontSee('−200 €');
             $items = [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]];
+            $quote = app(ItalianCheckout::class)->quote($items, locale: 'en', stockOffer: true);
+            $this->assertSame($total + 3500, $quote['total_amount']);
             $response = $this->post('/checkout', ['items' => $items, 'locale' => 'es', 'stock_offer' => 1])->assertRedirect();
             $this->get($response->headers->get('Location'))->assertInertia(fn (Assert $page) => $page->where('quote.subtotal_amount', $base)->where('quote.discount_amount', $base - $total)->where('quote.total_amount', $total));
         }

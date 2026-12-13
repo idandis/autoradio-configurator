@@ -64,7 +64,7 @@ class ItalianPurchaseEmails
                 }
                 // The row lock serializes webhook/return/scheduler delivery attempts.
                 // A failed transport leaves the durable row pending for the next run.
-                $fromName = $order->checkout_locale === 'es' ? 'Autoradio Canario' : config('italian_checkout.mail_from_name');
+                $fromName = in_array($order->checkout_locale, ['es', 'en'], true) ? 'Autoradio Canario' : config('italian_checkout.mail_from_name');
                 $sent = Mail::html($row->html, function ($message) use ($row, $fromName) {
                     $message->to($row->recipient)->subject($row->subject)
                         ->from(config('mail.from.address'), $fromName);
@@ -84,8 +84,8 @@ class ItalianPurchaseEmails
                 return;
             }
             $spanish = $order->checkout_locale === 'es';
-            $message = (new Email)->from(new Address('anteprima@autoradioitaliano.it', $spanish ? 'Autoradio Canario' : 'Autoradio Italiano'))->to($row->recipient)
-                ->subject(($spanish ? '[PRUEBA] ' : '[PROVA] ').$row->subject)->html($row->html)
+            $message = (new Email)->from(new Address('anteprima@autoradioitaliano.it', $spanish || $order->checkout_locale === 'en' ? 'Autoradio Canario' : 'Autoradio Italiano'))->to($row->recipient)
+                ->subject(($order->checkout_locale === 'en' ? '[TEST] ' : ($spanish ? '[PRUEBA] ' : '[PROVA] ')).$row->subject)->html($row->html)
                 ->text(html_entity_decode(strip_tags(str_replace(['<br>', '</p>', '</tr>'], "\n", $row->html)), ENT_QUOTES, 'UTF-8'));
             if (! Storage::disk('local')->put('italian-order-emails/'.$id.'.eml', $message->toString())) {
                 throw new \RuntimeException('Cannot save purchase email preview.');

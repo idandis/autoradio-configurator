@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="{{ $order->checkout_locale === 'es' ? 'es' : 'it' }}">
+<html lang="{{ $order->checkout_locale ?: 'it' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>{{ $order->checkout_locale === 'es' ? 'Confirmación de compra' : 'Conferma acquisto' }}</title>
+    <title>{{ $order->checkout_locale === 'en' ? 'Order confirmation' : ( $order->checkout_locale === 'es' ? 'Confirmación de compra' : 'Conferma acquisto') }}</title>
 </head>
 <body style="margin:0;padding:0;background:#121212;color:#ffffff;font-family:Arial,Helvetica,sans-serif;line-height:1.6">
 @php
@@ -28,6 +28,17 @@
         'discount' => 'Sconto', 'shipping' => 'Spedizione', 'free' => 'Inclusa', 'total' => 'Totale pagato', 'address' => 'Indirizzo di spedizione',
         'confirmation' => 'Conferma d’acquisto', 'not_invoice' => 'Questo messaggio non è una fattura.',
     ];
+    if ($order->checkout_locale === 'en') {
+        $copy = [
+            'brand' => 'CANARIO', 'preview' => 'TEST EMAIL', 'test' => 'Test payment · no real charge',
+            'thanks' => 'Thank you for your purchase!', 'hello' => 'Hello', 'received' => 'we received payment for your order',
+            'cancelled' => 'Order cancelled. This email only confirms receipt of payment.',
+            'compatibility' => 'We will check compatibility before shipping.', 'summary' => 'Order summary',
+            'product' => 'Product', 'quantity' => 'Qty', 'amount' => 'Amount', 'products' => 'Products', 'imports' => 'Import costs',
+            'discount' => 'Discount', 'shipping' => 'Shipping', 'free' => 'Included', 'total' => 'Total paid', 'address' => 'Delivery address',
+            'confirmation' => 'Order confirmation', 'not_invoice' => 'This message is not an invoice.',
+        ];
+    }
 @endphp
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:#121212">
     <tr>
@@ -35,7 +46,7 @@
             <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:620px;background:#181818;border:1px solid #303030;border-radius:16px">
                 <tr>
                     <td align="center" style="padding:32px 28px 24px;border-bottom:1px solid #303030">
-                        <img src="{{ url($es ? '/images/logo.png' : '/images/logo-it.png') }}" width="112" alt="Autoradio {{ $copy['brand'] }}" style="display:block;width:112px;max-width:100%;height:auto;margin:0 auto 14px;border:0">
+                        <img src="{{ url($es || $order->checkout_locale === 'en' ? '/images/logo.png' : '/images/logo-it.png') }}" width="112" alt="Autoradio {{ $copy['brand'] }}" style="display:block;width:112px;max-width:100%;height:auto;margin:0 auto 14px;border:0">
                         <p style="margin:0;color:#ffffff;font-size:20px;font-weight:700;letter-spacing:.6px">AUTORADIO <span style="color:#f5c400">{{ $copy['brand'] }}</span></p>
                     </td>
                 </tr>
@@ -90,7 +101,7 @@
                         <p style="margin:0;padding:16px;background:#202020;border-radius:10px;color:#e7e7e7;font-size:14px">{{ $address['name'] ?? $order->customer_name }}<br>{{ $address['line1'] ?? '' }}<br>@if(!empty($address['line2'])){{ $address['line2'] }}<br>@endif{{ $address['postal_code'] ?? '' }} {{ $address['city'] ?? '' }}@if(!empty($address['province'])) ({{ $address['province'] }})@endif<br>{{ $address['country'] ?? 'IT' }}</p>
 
                         <p style="margin:28px 0 0;padding-top:18px;border-top:1px solid #303030;color:#858585;font-size:12px;text-align:center">{{ $copy['confirmation'] }} · {{ $order->number }}<br>{{ $copy['not_invoice'] }}</p>
-                        @if(!$es)
+                        @if(!$es && $order->checkout_locale !== 'en')
                             <p style="margin:14px 0 0;color:#bdbdbd;font-size:13px;text-align:center"><a href="mailto:info@autoradioitaliano.it" style="color:#f5c400;text-decoration:none">info@autoradioitaliano.it</a><br><a href="tel:+393514346911" style="color:#f5c400;text-decoration:none">+39 351 434 6911</a></p>
                         @endif
                     </td>

@@ -59,7 +59,7 @@ class ItalianOrder extends Model
     protected static function booted(): void
     {
         static::creating(function (self $order) {
-            $order->number ??= ($order->checkout_locale === 'es' ? 'ES-' : 'IT-').Str::ulid();
+            $order->number ??= match ($order->checkout_locale) { 'en' => 'EN-', 'es' => 'ES-', default => 'IT-' }.Str::ulid();
         });
     }
 

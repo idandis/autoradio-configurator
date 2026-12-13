@@ -1,0 +1,1 @@
+import{B as e,D as t,K as n,M as r}from"./app-v4-D2wUMSKP.js";var i=r({inheritAttrs:!1,__name:`AppLogoIcon`,props:{className:{type:[Boolean,null,String,Object,Array]}},setup(r){return(i,a)=>(n(),t(`img`,e({src:`/images/logo.png`,alt:`Logo`,class:[`h-auto object-contain`,r.className]},i.$attrs),null,16))}});export{i as t};

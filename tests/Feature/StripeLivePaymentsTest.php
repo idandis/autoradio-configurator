@@ -41,15 +41,24 @@ class StripeLivePaymentsTest extends TestCase
         ])->refresh();
     }
 
-    private function reserve(ItalianOrder $order): array
+    public function test_international_stripe_charge_includes_shipping_once(): void
     {
-        $this->gateway->shouldReceive('createSession')->once()->andReturnUsing(function ($payload) {
-            $this->assertSame(10000, $payload['line_items'][0]['price_data']['unit_amount']);
+        $order = $this->order();
+        $order->update(['checkout_locale' => 'en', 'shipping_address' => ['country' => 'GB'],
+            'subtotal_amount' => 43000, 'discount_amount' => 21500, 'shipping_amount' => 3500, 'total_amount' => 25000]);
+        $this->reserve($order, 25000, 'en');
+    }
+
+    private function reserve(ItalianOrder $order, int $amount = 10000, string $locale = 'it'): array
+    {
+        $this->gateway->shouldReceive('createSession')->once()->andReturnUsing(function ($payload) use ($amount, $locale) {
+            $this->assertSame($locale, $payload['locale']);
+            $this->assertSame($amount, $payload['line_items'][0]['price_data']['unit_amount']);
             $this->assertSame('https://www.autoradioitaliano.it/return', $payload['return_url']);
 
             return ['id' => 'cs_live_one', 'object' => 'checkout.session', 'livemode' => true,
                 'mode' => 'payment', 'status' => 'open', 'payment_status' => 'unpaid', 'currency' => 'eur',
-                'amount_total' => 10000, 'metadata' => $payload['metadata'],
+                'amount_total' => $amount, 'metadata' => $payload['metadata'],
                 'client_reference_id' => $payload['client_reference_id'], 'client_secret' => 'private_session'];
         });
 

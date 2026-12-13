@@ -11,7 +11,7 @@ import { orderMoney } from '@/types/italian-orders';
 defineOptions({ layout: ItalianCheckoutLayout });
 const props = defineProps<{
     isTest: boolean;
-    checkoutLocale: 'it' | 'es';
+    checkoutLocale: 'it' | 'es' | 'en';
     token: string;
     publishableKey: string | null;
     confirmationUrl: string;
@@ -20,7 +20,13 @@ const props = defineProps<{
         items: Array<{ title: string; variant_title: string | null; quantity: number; unit_amount: number; import_unit_amount: number; total_amount: number; import_total_amount: number }>;
     };
 }>();
-const copy = props.checkoutLocale === 'es' ? {
+const en = props.checkoutLocale === 'en';
+const copy = en ? {
+    title: 'Payment', testTitle: 'Test payment', back: 'Back to the store', testIntro: 'Stripe test mode. No real charge will be made.',
+    unavailable: 'Payment is unavailable. Your order has been saved.', stripeUnavailable: 'Stripe is unavailable.', sessionUnavailable: 'Session unavailable.', loadError: 'Unable to load payment. Your order is saved. Please try again.',
+    loading: 'Loading payment…', retry: 'Try again', reload: 'Reload page', order: 'Your order', quantity: 'Quantity', imports: 'Import costs', products: 'Products', discount: 'Discount', shipping: 'Shipping', included: 'Included', total: 'Total',
+    testCard: 'Use test card 4242 4242 4242 4242, a future date and a 3-digit CVC. Never use a real card.', verify: 'Check order status',
+} : props.checkoutLocale === 'es' ? {
     secure: 'Pago seguro y protegido',
     title: 'Pago', testTitle: 'Pago de prueba', back: 'Volver al configurador', testIntro: 'Estás utilizando Stripe en modo de prueba. No se cargará ningún importe real.', unavailable: 'El pago todavía no está disponible. Tu pedido está guardado.', stripeUnavailable: 'Stripe no está disponible.', sessionUnavailable: 'La sesión no está disponible.', loadError: 'No se puede cargar el pago. Tu pedido está guardado: inténtalo de nuevo.', loading: 'Cargando el pago…', retry: 'Reintentar', reload: 'Recargar página', order: 'Tu pedido', quantity: 'Cantidad', imports: 'Costes de importación', products: 'Productos', discount: 'Descuento', shipping: 'Entrega', included: 'Incluida', total: 'Total', testCard: 'Para la prueba utiliza la tarjeta 4242 4242 4242 4242, una fecha futura y un CVC de 3 cifras. No utilices una tarjeta real.', verify: 'Comprobar el estado del pedido',
 } : {
@@ -75,7 +81,7 @@ onBeforeUnmount(() => { generation++; embedded?.destroy(); });
 
 <template>
     <Head :title="isTest ? copy.testTitle : copy.title" />
-    <a :href="`/configurator?lang=${checkoutLocale}`" class="mb-7 flex h-12 w-full items-center justify-center rounded-lg bg-[#334fb4] text-white transition hover:bg-[#405dc7]" :aria-label="copy.back" :title="copy.back">
+    <a :href="en ? 'https://www.autoradiocanario.com/en' : `/configurator?lang=${checkoutLocale}`" class="mb-7 flex h-12 w-full items-center justify-center rounded-lg bg-[#334fb4] text-white transition hover:bg-[#405dc7]" :aria-label="copy.back" :title="copy.back">
         <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
         <span class="sr-only">{{ copy.back }}</span>
     </a>
@@ -83,7 +89,7 @@ onBeforeUnmount(() => { generation++; embedded?.destroy(); });
     <p v-if="isTest" class="mt-3 text-neutral-400">{{ copy.testIntro }}</p>
     <div class="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div class="min-w-0 space-y-4">
-            <StripeSecurity :es="checkoutLocale === 'es'" />
+            <StripeSecurity :en="en" :es="checkoutLocale === 'es'" />
             <section class="min-w-0 rounded-2xl border border-neutral-700 bg-white p-2 text-neutral-900 sm:p-4" :aria-label="copy.secure">
                 <p v-if="loading" role="status" class="p-6 text-center">{{ copy.loading }}</p>
                 <div v-if="error" class="space-y-4 p-6" role="alert">
@@ -102,7 +108,7 @@ onBeforeUnmount(() => { generation++; embedded?.destroy(); });
                 <div class="flex justify-between gap-3"><dt>{{ copy.products }}</dt><dd>{{ orderMoney(order.subtotal_amount) }}</dd></div>
                 <div v-if="order.import_amount" class="flex justify-between gap-3"><dt>{{ copy.imports }}</dt><dd>{{ orderMoney(order.import_amount) }}</dd></div>
                 <div v-if="order.discount_amount" class="flex justify-between gap-3"><dt>{{ copy.discount }}</dt><dd>−{{ orderMoney(order.discount_amount) }}</dd></div>
-                <div class="flex justify-between gap-3"><dt>{{ copy.shipping }}</dt><dd class="text-emerald-300">{{ copy.included }}</dd></div>
+                <div class="flex justify-between gap-3"><dt>{{ copy.shipping }}</dt><dd class="text-emerald-300">{{ order.shipping_amount ? orderMoney(order.shipping_amount) : copy.included }}</dd></div>
                 <div class="flex justify-between gap-3 text-xl font-bold"><dt>{{ copy.total }}</dt><dd class="text-amber-400">{{ orderMoney(order.total_amount) }}</dd></div>
             </dl>
             <p v-if="isTest" class="rounded-lg bg-amber-400/10 p-3 text-sm leading-6 text-amber-200">{{ copy.testCard }}</p>

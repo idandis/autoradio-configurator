@@ -23,16 +23,21 @@ class ItalianCheckoutController extends Controller
     public function offer(Request $request, string $variant, ItalianCheckout $checkout)
     {
         abort_unless(ItalianCheckout::availableForRequest($request), 404);
+        $country = strtoupper(trim($request->string('country')->toString()));
+        $international = isset($this->destinations()[$country])
+            || ($country !== 'ES' && $request->query('lang', app()->getLocale()) === 'en');
+        $locale = $international ? 'en' : 'es';
+        app()->setLocale($locale);
         $radio = \App\Models\ConfiguratorVariant::with('product')->where('shopify_variant_id', $variant)->firstOrFail();
         abort_unless($radio->product?->category === 'screen' && isset(ItalianCheckout::NAVIDAD[$variant]), 404);
         $items = [['type' => 'variant', 'id' => $radio->id, 'quantity' => 1]];
         try {
-            $quote = $checkout->quote($items, locale: 'es', stockOffer: true);
+            $quote = $checkout->quote($items, locale: $locale, stockOffer: true);
         } catch (ValidationException) {
-            abort(404, 'Oferta no disponible');
+            abort(404, $international ? 'Offer unavailable' : 'Oferta no disponible');
         }
 
-        return response()->view('radio-offer', compact('radio', 'quote'))->header('Cache-Control', 'no-store');
+        return response()->view('radio-offer', compact('radio', 'quote', 'locale', 'country'))->header('Cache-Control', 'no-store');
     }
 
     public function shared(Request $request, string $uuid, ItalianCheckout $checkout): RedirectResponse
@@ -64,15 +69,22 @@ class ItalianCheckoutController extends Controller
         $requestedLocale = $request->input('locale', $request->query('lang'));
         $locale = in_array($request->getHost(), ['autoradiocanario.com', 'www.autoradiocanario.com', 'config.autoradiocanario.com'], true)
             || $requestedLocale === 'es' ? 'es' : 'it';
+        if ($requestedLocale === 'en' && $request->boolean('stock_offer')) {
+            $locale = 'en';
+            $allowCustomAmounts = false;
+        }
+        $hint = $request->input('destination');
+        $destination = $locale === 'en' && is_string($hint) && isset($this->destinations()[$hint]) ? $hint : null;
         $items = $checkout->normalizeItems($request->all(), $allowCustomAmounts, $locale);
         $discount = $checkout->normalizeDiscount($request->all(), $allowCustomAmounts, $locale);
         $importAmount = $checkout->normalizeImportAmount($request->all(), $allowCustomAmounts);
-        $stockOffer = $locale === 'es' && $request->boolean('stock_offer');
+        $stockOffer = $locale !== 'it' && $request->boolean('stock_offer');
         $quote = $checkout->quote($items, locale: $locale, customDiscount: $discount, importAmount: $importAmount, stockOffer: $stockOffer);
         $drafts = $request->session()->get('italian_checkout_drafts', []);
         // Repeated clicks for the same active cart reuse the same idempotency token.
         foreach ($drafts as $token => $draft) {
             if ($draft['items'] === $items
+                && ($draft['destination'] ?? null) === $destination
                 && ($draft['stock_offer'] ?? false) === $stockOffer
                 && ($draft['import_amount'] ?? 0) === $importAmount
                 && ($draft['discount'] ?? null) === $discount
@@ -87,6 +99,7 @@ class ItalianCheckoutController extends Controller
             'discount' => $discount,
             'import_amount' => $importAmount,
             'stock_offer' => $stockOffer,
+            'destination' => $destination,
             'locale' => $locale,
             'origin' => $request->getSchemeAndHttpHost(),
             'quote_hash' => $checkout->fingerprint($quote),
@@ -114,7 +127,7 @@ class ItalianCheckoutController extends Controller
                 $changed = $hash !== $draft['quote_hash'];
                 $request->session()->put("italian_checkout_drafts.$token.quote_hash", $hash);
             } catch (ValidationException $exception) {
-                $unavailable = $exception->validator->errors()->first();
+                $unavailable = $draft['locale'] === 'en' ? 'This offer is no longer available.' : $exception->validator->errors()->first();
             }
         }
 
@@ -126,6 +139,8 @@ class ItalianCheckoutController extends Controller
             'unavailable' => $unavailable,
             'isTest' => ! StripePayments::live(),
             'checkoutLocale' => $draft['locale'],
+            'destinations' => $draft['locale'] === 'en' ? $this->destinations() : null,
+            'destination' => $draft['destination'] ?? null,
         ]);
     }
 
@@ -135,12 +150,13 @@ class ItalianCheckoutController extends Controller
         if ($existing = ItalianOrder::where('checkout_token', $token)->first()) {
             return $this->paymentDestination($existing, $token);
         }
-        $country = $draft['locale'] === 'es' ? 'ES' : 'IT';
+        $international = $draft['locale'] === 'en';
+        $country = $international ? $request->input('country') : ($draft['locale'] === 'es' ? 'ES' : 'IT');
         if (is_string($request->input('province'))) {
             $province = trim($request->input('province'));
             $request->merge(['province' => $country === 'IT' ? mb_strtoupper($province) : $province]);
         }
-        $es = $country === 'ES';
+        $es = $draft['locale'] === 'es';
         $data = $request->validate([
             'first_name' => ['required', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
@@ -148,15 +164,21 @@ class ItalianCheckoutController extends Controller
             'phone' => ['required', 'string', 'max:40', 'regex:/^[+\d\s().\/-]{5,40}$/'],
             'line1' => ['required', 'string', 'max:255'],
             'line2' => ['nullable', 'string', 'max:255'],
-            'postal_code' => ['required', 'string', 'regex:/^\d{5}$/'],
+            'postal_code' => $international ? ['nullable', 'string', 'max:20'] : ['required', 'string', 'regex:/^\d{5}$/'],
             'city' => ['required', 'string', 'max:100'],
-            'province' => $country === 'IT'
+            'province' => $international ? ['nullable', 'string', 'max:100'] : ($country === 'IT'
                 ? ['required', 'string', 'regex:/^[A-Z]{2}$/']
-                : ['required', 'string', 'min:2', 'max:100'],
-            'country' => ['required', Rule::in([$country])],
+                : ['required', 'string', 'min:2', 'max:100']),
+            'country' => ['required', 'string', Rule::in($international ? array_keys($this->destinations()) : [$country])],
             'reviewed' => ['accepted'],
             'quote_hash' => ['required', 'string', 'size:64'],
-        ], [
+        ], $international ? [
+            'required' => 'Complete this field.',
+            'email.email' => 'Enter a valid email address.',
+            'phone.regex' => 'Enter a valid phone number.',
+            'country.in' => 'Select a delivery country outside Spain.',
+            'reviewed.accepted' => 'Review the order and accept the terms of service.',
+        ] : [
             'required' => $es ? 'Completa este campo.' : 'Compila questo campo.',
             'email.email' => $es ? 'Introduce un email válido.' : 'Inserisci un indirizzo email valido.',
             'phone.regex' => $es ? 'Introduce un número de teléfono válido.' : 'Inserisci un numero di telefono valido.',
@@ -167,25 +189,25 @@ class ItalianCheckoutController extends Controller
         ]);
 
         try {
-            DB::transaction(function () use ($data, $draft, $token, $checkout, $country) {
+            DB::transaction(function () use ($data, $draft, $token, $checkout, $country, $international) {
                 if (ItalianOrder::where('checkout_token', $token)->exists()) {
                     return;
                 }
                 $quote = $draft['locked_quote'] ?? $checkout->quote($draft['items'], lock: true, locale: $draft['locale'], customDiscount: $draft['discount'], importAmount: $draft['import_amount'] ?? 0, stockOffer: $draft['stock_offer'] ?? false);
                 if (! hash_equals($checkout->fingerprint($quote), $data['quote_hash'])
                     || ! hash_equals($draft['quote_hash'], $data['quote_hash'])) {
-                    throw ValidationException::withMessages(['quote_hash' => $draft['locale'] === 'es'
+                    throw ValidationException::withMessages(['quote_hash' => $international ? 'Prices have changed. Review the updated total.' : ($draft['locale'] === 'es'
                         ? 'El catálogo ha cambiado. Comprueba el resumen actualizado y confirma de nuevo.'
-                        : 'Il catalogo è cambiato. Verifica il riepilogo aggiornato e conferma nuovamente.']);
+                        : 'Il catalogo è cambiato. Verifica il riepilogo aggiornato e conferma nuovamente.')]);
                 }
                 $name = trim($data['first_name'].' '.$data['last_name']);
                 $address = [
                     'name' => $name,
                     'line1' => $data['line1'],
                     'line2' => $data['line2'] ?? null,
-                    'postal_code' => $data['postal_code'],
+                    'postal_code' => $data['postal_code'] ?? '',
                     'city' => $data['city'],
-                    'province' => $data['province'],
+                    'province' => $data['province'] ?? '',
                     'country' => $country,
                 ];
                 $order = ItalianOrder::create([
@@ -202,7 +224,7 @@ class ItalianCheckoutController extends Controller
                     'subtotal_amount' => $quote['subtotal_amount'],
                     'import_amount' => $quote['import_amount'],
                     'discount_amount' => $quote['discount_amount'],
-                    'shipping_amount' => 0,
+                    'shipping_amount' => $quote['shipping_amount'] ?? 0,
                     'total_amount' => $quote['total_amount'],
                     'payment_status' => 'pending',
                     'fulfillment_status' => 'pending',
@@ -240,7 +262,7 @@ class ItalianCheckoutController extends Controller
             'syncError' => $syncError,
             'isTest' => $order->is_test,
             'checkoutLocale' => $order->checkout_locale ?: $draft['locale'],
-            'order' => $order->only(['number', 'customer_name', 'total_amount', 'currency', 'payment_status', 'is_test', 'fulfillment_status']),
+            'order' => $order->only(['number', 'customer_name', 'total_amount', 'shipping_amount', 'currency', 'payment_status', 'is_test', 'fulfillment_status']),
         ]);
     }
 
@@ -273,7 +295,7 @@ class ItalianCheckoutController extends Controller
             return response()->json(['redirect' => route('italian-checkout.confirmation', $token, false)]);
         }
         if (! StripePayments::configured()) {
-            return response()->json(['error' => 'Il pagamento non è ancora disponibile.'], 503);
+            return response()->json(['error' => $order->checkout_locale === 'en' ? 'Payment is not available yet.' : 'Il pagamento non è ancora disponibile.'], 503);
         }
         try {
             $returnPath = route('italian-checkout.confirmation', $token, false);
@@ -281,7 +303,7 @@ class ItalianCheckoutController extends Controller
                 ? rtrim($order->checkout_origin ?: $draft['origin'], '/').$returnPath
                 : $request->getSchemeAndHttpHost().$returnPath);
         } catch (ApiErrorException|\LogicException|\UnexpectedValueException $exception) {
-            return response()->json(['error' => 'Impossibile avviare il pagamento. Il tuo ordine è salvato: riprova tra poco.'], 503);
+            return response()->json(['error' => $order->checkout_locale === 'en' ? 'Unable to start payment. Your order is saved. Please try again.' : 'Impossibile avviare il pagamento. Il tuo ordine è salvato: riprova tra poco.'], 503);
         }
         if (! $session || $session['status'] === 'complete') {
             return response()->json(['redirect' => route('italian-checkout.confirmation', $token, false)])->header('Cache-Control', 'no-store');
@@ -299,6 +321,11 @@ class ItalianCheckoutController extends Controller
             ? 'italian-checkout.confirmation' : 'italian-checkout.payment', $token);
     }
 
+    private function destinations(): array
+    {
+        return json_decode(file_get_contents(resource_path('data/international-destinations.json')), true, 512, JSON_THROW_ON_ERROR);
+    }
+
     private function draft(Request $request, string $token): array
     {
         abort_unless(ItalianCheckout::availableForRequest($request), 404);
@@ -309,7 +336,7 @@ class ItalianCheckoutController extends Controller
         return [
             ...$draft,
             'discount' => $draft['discount'] ?? null,
-            'locale' => in_array($draft['locale'] ?? null, ['it', 'es'], true) ? $draft['locale'] : 'it',
+            'locale' => in_array($draft['locale'] ?? null, ['it', 'es', 'en'], true) ? $draft['locale'] : 'it',
             'origin' => $draft['origin'] ?? $request->getSchemeAndHttpHost(),
             'locked_quote' => is_array($draft['locked_quote'] ?? null) ? $draft['locked_quote'] : null,
         ];

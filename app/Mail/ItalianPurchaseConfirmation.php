@@ -13,6 +13,9 @@ class ItalianPurchaseConfirmation extends Mailable
 
     public function envelope(): Envelope
     {
+        if ($this->order->checkout_locale === 'en') {
+            return new Envelope(subject: ($this->preview ? '[TEST] ' : '').'Order confirmation '.$this->order->number.' · Autoradio Canario');
+        }
         $spanish = $this->order->checkout_locale === 'es';
 
         return new Envelope(subject: ($this->preview ? ($spanish ? '[PRUEBA] ' : '[PROVA] ') : '')

@@ -78,7 +78,7 @@ class StripePayments
                 'expires_at' => now()->addHour()->timestamp,
                 'request_payload' => [],
             ]);
-            $locale = $locked->checkout_locale === 'es' ? 'es' : 'it';
+            $locale = in_array($locked->checkout_locale, ['es', 'en'], true) ? $locked->checkout_locale : 'it';
             $metadata = ['italian_order_id' => (string) $locked->id, 'italian_payment_id' => (string) $payment->id];
             $payment->update(['request_payload' => [
                 'mode' => 'payment',
@@ -92,17 +92,17 @@ class StripePayments
                 'return_url' => $returnUrl,
                 'expires_at' => $payment->expires_at,
                 // The full product breakdown is shown by our checkout. Stripe charges
-                // exactly the immutable order total, including discounts and free shipping.
+                // exactly the immutable order total, including discounts and shipping.
                 'line_items' => [[
                     'quantity' => 1,
                     'price_data' => [
                         'currency' => 'eur',
                         'unit_amount' => $locked->total_amount,
                         'product_data' => [
-                            'name' => ($locale === 'es' ? 'Pedido ' : 'Ordine ').$locked->number,
-                            'description' => $locale === 'es'
+                            'name' => match ($locale) { 'en' => 'Order ', 'es' => 'Pedido ', default => 'Ordine ' }.$locked->number,
+                            'description' => $locale === 'en' ? 'Car stereo and international shipping' : ($locale === 'es'
                                 ? 'Productos y costes de importación del presupuesto'
-                                : 'Prodotti e costi di importazione del preventivo',
+                                : 'Prodotti e costi di importazione del preventivo'),
                         ],
                     ],
                 ]],

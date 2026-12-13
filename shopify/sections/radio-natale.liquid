@@ -1,3 +1,5 @@
+{% assign en = false %}
+{% if section.settings.international and localization.country.iso_code != 'ES' %}{% assign en = true %}{% endif %}
 {% capture cards %}
   {% for block in section.blocks %}
     {% assign p = block.settings.product %}
@@ -8,27 +10,39 @@
       {% assign v = p.variants | where: 'id', id_num | first %}
     {% endif %}
     {% assign base_price = 0 %}
-    {% case v.id %}
-      {% when 59404687606104 %}{% assign base_price = 64200 %}
-      {% when 59404686786904 %}{% assign base_price = 55100 %}
-      {% when 59404688425304 %}{% assign base_price = 36000 %}
-      {% when 59404535333208 %}{% assign base_price = 43000 %}
+    {% assign offer_id = v.id %}
+    {% if en and vid != blank %}{% assign offer_id = id_num %}{% endif %}
+    {% case offer_id %}
+      {% when 59404687606104 %}{% assign fallback = 'https://cdn.shopify.com/s/files/1/0872/4683/1960/files/ccc57fc8-946b-4bf7-a00f-194da6d4cbf8.png?v=1788035545' %}{% assign base_price = 64200 %}
+      {% when 59404686786904 %}{% assign fallback = 'https://cdn.shopify.com/s/files/1/0872/4683/1960/files/0a7eadd4-00c4-4bee-a8a8-8064c3912953.png?v=1788033977' %}{% assign base_price = 55100 %}
+      {% when 59404688425304 %}{% assign fallback = 'https://cdn.shopify.com/s/files/1/0872/4683/1960/files/24f401bb-cbc8-4fbb-a7ed-ac06357746c9.png?v=1788037943' %}{% assign base_price = 36000 %}
+      {% when 59404535333208 %}{% assign fallback = 'https://cdn.shopify.com/s/files/1/0872/4683/1960/files/Vi6oacubMujm6-kPjb6L4Qo_1_gps_generated.png?v=1772629672' %}{% assign base_price = 43000 %}
     {% endcase %}
     {% assign final_price = base_price | divided_by: 2 %}
-    {% if base_price > 0 and v.available and cart.currency.iso_code == 'EUR' %}
+    {% assign show_offer = v.available %}
+    {% if en and vid != blank %}{% assign show_offer = true %}{% endif %}
+    {% unless en or cart.currency.iso_code == 'EUR' %}{% assign show_offer = false %}{% endunless %}
+    {% if base_price > 0 and show_offer %}
       {% assign pic = v.featured_image | default: p.featured_image %}
-      <a href="https://config.autoradiocanario.com/checkout/oferta/{{ v.id }}?lang=es" {{ block.shopify_attributes }}>
+      <a href="https://config.autoradiocanario.com/checkout/oferta/{{ offer_id }}?lang={% if en %}en&amp;country={{ localization.country.iso_code | url_encode }}{% else %}es{% endif %}" {{ block.shopify_attributes }}>
         {% assign headline = block.settings.headline | default: p.title | split: ' · ' %}
         <strong class="rn-car">{{ headline.first | escape }}</strong>
-        {% if pic %}{{ pic | image_url: width: 720 | image_tag: loading: 'lazy', widths: '320,480,720' }}{% endif %}
+        {% if pic %}{{ pic | image_url: width: 720 | image_tag: loading: 'lazy', widths: '320,480,720' }}{% elsif en %}<img src="{{ fallback }}&amp;width=720" alt="{{ headline.first | escape }}" width="720" height="540" loading="lazy">{% endif %}
         {% if headline.size > 1 %}<strong>{{ headline[1] | escape }}</strong>{% endif %}
         {% unless p.has_only_default_variant %}<span>{{ v.title | escape }}</span>{% endunless %}
         <div>
+          {% if en %}
+          {% assign cents = final_price | modulo: 100 %}
+          <s>€{{ base_price | divided_by: 100 }}</s>
+          <em>50% off</em>
+          <b>€{{ final_price | divided_by: 100 }}{% if cents > 0 %}.{{ cents }}{% endif %} EUR</b>
+          {% else %}
           <s>{{ base_price | money }}</s>
           <em>50 % de descuento</em>
           <b>{{ final_price | money_with_currency }}</b>
+          {% endif %}
         </div>
-        <span class="rn-link">Ver la oferta</span>
+        <span class="rn-link">{% if en %}View offer{% else %}Ver la oferta{% endif %}</span>
       </a>
     {% elsif request.design_mode %}
       <div {{ block.shopify_attributes }}>Seleziona un prodotto e una variante con scorte disponibili.</div>
@@ -44,9 +58,9 @@
   <div class="rn-snow" aria-hidden="true">
     {% for i in (1..32) %}<i style="left:{{ i | times: 37 | modulo: 100 }}%;animation-delay:-{{ i | times: 7 | modulo: 13 }}s;animation-duration:{{ i | modulo: 6 | plus: 9 }}s">❄</i>{% endfor %}
   </div>
-  <p class="rn-motto">Cada coche tiene derecho a su propia radio</p>
-  <h2>Ofertas de Navidad</h2>
-  <p class="rn-shipping">En stock · Envío rápido y gratis a toda España</p>
+  <p class="rn-motto">{% if en %}Every car deserves its own stereo{% else %}Cada coche tiene derecho a su propia radio{% endif %}</p>
+  <h2>{% if en %}Christmas deals{% else %}Ofertas de Navidad{% endif %}</h2>
+  <p class="rn-shipping">{% if en %}€35 shipping outside Spain · <a style="color:inherit" href="https://wa.me/34694259117?text=Hello%2C%20could%20you%20confirm%20shipping%20to%20{{ localization.country.name | url_encode }}%3F" target="_blank" rel="noopener">Confirm shipping on WhatsApp</a>{% else %}En stock · Envío rápido y gratis a toda España{% endif %}</p>
   <div class="rn-grid">{{ cards }}</div>
 </section>
 <style>
@@ -129,6 +143,7 @@
       "index"
     ]
   },
+  "settings": [{"type":"checkbox","id":"international","label":"Offerte internazionali in inglese","default":false}],
   "max_blocks": 4,
   "blocks": [
     {

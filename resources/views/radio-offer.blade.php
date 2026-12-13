@@ -1,9 +1,14 @@
 <!doctype html>
-<html lang="es">
+@php
+    $en = $locale === 'en';
+    $money = fn ($n) => $en ? '€'.number_format($n / 100, 2) : number_format($n / 100, 2, ',', '.').' €';
+    $country = is_string($country) && preg_match('/^[A-Z]{2}$/D', $country) ? $country : '';
+@endphp
+<html lang="{{ $locale }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Oferta de Navidad · Autoradio Canario</title>
+<title>{{ $en ? 'Christmas offer' : 'Oferta de Navidad' }} · Autoradio Canario</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101111;color:white;font:16px/1.5 system-ui}
 main{max-width:768px;margin:auto;padding:24px 16px 140px}body{background:#121212}
@@ -36,48 +41,56 @@ em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
     $product = $radio->product;
     $images = collect([$product->image_url, ...(array) ($product->meta['gallery_images'] ?? []), ...$product->variants->pluck('image_url')])
         ->map(fn ($url) => trim((string) $url))->filter()->unique()->values();
-    $description = \App\Services\ProductHtml::sanitize($product->localizedDescription('es'));
+    $description = \App\Services\ProductHtml::sanitize($en ? (string) $product->body_html_en : $product->localizedDescription('es'));
 @endphp
-<a class="offer-back" href="https://www.autoradiocanario.com/" aria-label="Volver a Autoradio Canario" title="Volver a Autoradio Canario">
+<a class="offer-back" href="https://www.autoradiocanario.com/{{ $en ? 'en' : '' }}" aria-label="{{ $en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario' }}" title="{{ $en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario' }}">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
 </a>
 @if (auth()->user()?->is_admin)
-<a style="display:inline-block;margin-top:16px" href="{{ route('imported-products.sheet', $product, false) }}">Modifica scheda</a>
+<a style="display:inline-block;margin-top:16px" href="{{ route('imported-products.sheet', $product, false) }}">{{ $en ? 'Edit product' : 'Editar producto' }}</a>
 @endif
-<h1>{{ str($radio->product->localizedTitle('es'))->before(' – 15% DTO.')->before(' – Navegador')->replace(' STOCK', '') }}</h1>
+<h1>{{ $en ? $quote['items'][0]['title'] : str($radio->product->localizedTitle('es'))->before(' – 15% DTO.')->before(' – Navegador')->replace(' STOCK', '') }}</h1>
 @if ($images->isNotEmpty())
-<section class="gallery" aria-label="Imágenes del producto">
+<section class="gallery" aria-label="{{ $en ? 'Product images' : 'Imágenes del producto' }}">
 <div class="product-details-carousel">
 @foreach ($images as $image)
-<button class="product-details-slide" type="button"><img src="{{ $image }}" alt="{{ $product->localizedTitle('es') }} · {{ $loop->iteration }}" loading="{{ $loop->first ? 'eager' : 'lazy' }}"></button>
+<button class="product-details-slide" type="button"><img src="{{ $image }}" alt="{{ $quote['items'][0]['title'] }} · {{ $loop->iteration }}" loading="{{ $loop->first ? 'eager' : 'lazy' }}"></button>
 @endforeach
 </div>
 @if ($images->count() > 1)
-<button class="product-carousel-arrow" style="left:8px" aria-label="Anterior" disabled>‹</button>
-<button class="product-carousel-arrow" style="right:8px" aria-label="Siguiente">›</button>
+<button class="product-carousel-arrow" style="left:8px" aria-label="{{ $en ? 'Previous' : 'Anterior' }}" disabled>‹</button>
+<button class="product-carousel-arrow" style="right:8px" aria-label="{{ $en ? 'Next' : 'Siguiente' }}">›</button>
 <output>1 / {{ $images->count() }}</output>
 @endif
 </section>
 @endif
-<p>{{ $radio->option_value ?: $radio->title }}</p>
+<p>{{ $quote['items'][0]['variant_title'] }}</p>
+@if ($en)
+<p>In stock · <strong>{{ $money($quote['subtotal_amount'] - $quote['discount_amount']) }}</strong> + {{ $money($quote['shipping_amount']) }} shipping outside Spain</p>
+<p><a href="https://wa.me/34694259117?text={{ rawurlencode('Hello, could you confirm shipping for '.$quote['items'][0]['title'].($country ? ' to '.$country : '').'?') }}" target="_blank" rel="noopener">Confirm shipping on WhatsApp</a> · <a href="?lang=es">Delivery in Spain</a></p>
+@else
 <p>En stock · Envío rápido y gratis a toda España</p>
-<p><s>{{ number_format($quote['subtotal_amount'] / 100, 2, ',', '.') }} €</s> · <em>{{ $quote['discount_label'] }}</em></p>
+@endif
+<p><s>{{ $money($quote['subtotal_amount']) }}</s> · <em>{{ $quote['discount_label'] }}</em></p>
 @if ($description)
-<section class="description"><h2>Descripción del producto</h2>{!! $description !!}</section>
+<section class="description"><h2>{{ $en ? 'Product description' : 'Descripción del producto' }}</h2>{!! $description !!}</section>
 @endif
 <form method="post" action="/checkout">
 @error('items')<p role="alert">{{ $message }}</p>@enderror
 @csrf
-<input type="hidden" name="locale" value="es">
+<input type="hidden" name="locale" value="{{ $locale }}">
+@if ($en)
+<input type="hidden" name="destination" value="{{ $country }}">
+@endif
 <input type="hidden" name="stock_offer" value="1">
 <input type="hidden" name="items[0][type]" value="variant">
 <input type="hidden" name="items[0][id]" value="{{ $radio->id }}">
 <input type="hidden" name="items[0][quantity]" value="1">
-<button>Continuar al pago · {{ number_format($quote['total_amount'] / 100, 2, ',', '.') }} €</button>
-<small>Pago seguro con Stripe</small>
+<button>{{ $en ? 'Continue to checkout' : 'Continuar al pago' }} · {{ $money($quote['total_amount']) }}</button>
+<small>{{ $en ? 'Secure payment with Stripe' : 'Pago seguro con Stripe' }}</small>
 </form>
 </main>
-<dialog aria-label="Imagen ampliada"><img alt=""></dialog>
+<dialog aria-label="{{ $en ? 'Zoomed image' : 'Imagen ampliada' }}"><img alt=""></dialog>
 <script>
 const track = document.querySelector('.product-details-carousel');
 const arrows = document.querySelectorAll('.product-carousel-arrow');
