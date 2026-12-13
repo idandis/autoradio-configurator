@@ -1,0 +1,1 @@
+var e=()=>`/`,t=()=>`/dashboard`,n=()=>`/brands`,r=()=>`/models`,i=()=>`/imported-products`,a=()=>`/configurator`,o=()=>`/installation-zones`,s=()=>`/login`,c=()=>`/logout`,l=()=>`/register`;export{i as a,c,e as i,r as l,a as n,o,t as r,s,n as t,l as u};

@@ -23,7 +23,7 @@ class ItalianCheckout
     private const ENGLISH_OFFERS = [
         '59404687606104' => 'Nissan Juke 2011–2018 · 9.7″ Android stereo with 360° cameras',
         '59404686786904' => 'Nissan Juke 2011–2018 · 9.7″ Android 14 car stereo with 4G · Infiniti ESQ 2014–2019',
-        '59404688425304' => 'Volkswagen MQB 2018–2021 · 9″ Android stereo with 4G LTE',
+        '59404688425304' => 'Volkswagen Polo Plus 2018–2021 (MQB) · 9″ Android 14 car stereo · 8-core · 4 GB RAM · 32 GB · 4G LTE',
         '59404535333208' => 'Hyundai i20 2014–2018 · 9″ QLED Android stereo',
     ];
 
@@ -275,8 +275,7 @@ class ItalianCheckout
                 default => [0, null],
             };
         }
-        $shipping = $international ? self::INTERNATIONAL_SHIPPING : 0;
-        $total = $subtotal + $importAmount - $discount + $shipping;
+        $total = $subtotal + $importAmount - $discount;
         if ($total <= 0 || $total > 99999999) {
             throw ValidationException::withMessages(['items' => $locale === 'es' ? 'El total del presupuesto no es válido.' : 'Il totale del preventivo non è valido.']);
         }
@@ -285,7 +284,8 @@ class ItalianCheckout
             'items' => $lines,
             'subtotal_amount' => $subtotal,
             'import_amount' => $importAmount,
-            'shipping_amount' => $shipping,
+            'shipping_amount' => 0,
+            ...($stockOffer ? ['international_rate' => self::INTERNATIONAL_SHIPPING] : []),
             'discount_amount' => $discount,
             'discount_label' => $label,
             'total_amount' => $total,

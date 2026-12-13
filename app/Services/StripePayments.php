@@ -100,7 +100,7 @@ class StripePayments
                         'unit_amount' => $locked->total_amount,
                         'product_data' => [
                             'name' => match ($locale) { 'en' => 'Order ', 'es' => 'Pedido ', default => 'Ordine ' }.$locked->number,
-                            'description' => $locale === 'en' ? 'Car stereo and international shipping' : ($locale === 'es'
+                            'description' => $locale === 'en' ? ($locked->shipping_amount ? 'Car stereo and international shipping' : 'Car stereo') : ($locale === 'es'
                                 ? 'Productos y costes de importación del presupuesto'
                                 : 'Prodotti e costi di importazione del preventivo'),
                         ],

@@ -34,7 +34,7 @@ class ItalianCheckoutTest extends TestCase
         foreach (['lang=en&country=GB', 'lang=es&country=IT', 'country=au', 'lang=en'] as $query) {
             $this->get("/checkout/oferta/59404686786904?$query")->assertOk()
                 ->assertSee('Edit product')->assertSee('8 GB RAM')->assertSee('Christmas offer')
-                ->assertSee('€275.50')->assertSee('€35.00')->assertSee('Continue to checkout · €310.50')
+                ->assertSee('€275.50')->assertDontSee('€35.00')->assertSee('Continue to checkout · €275.50')
                 ->assertDontSee('Modifica scheda')->assertDontSee('En stock')->assertDontSee('Continuar al pago');
         }
         $this->get('/checkout/oferta/59404686786904?country=ES&lang=en')->assertSee('Continuar al pago · 275,50 €');
@@ -45,20 +45,42 @@ class ItalianCheckoutTest extends TestCase
         $v = $this->variant('570.96');
         $v->update(['shopify_variant_id' => '59404535333208']);
         \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => 10]);
-        $this->get('/checkout/oferta/59404535333208?lang=en&country=GB')->assertOk()->assertSee('WhatsApp')->assertSee('€35.00')->assertSee('€250.00')->assertDontSee('gratis');
+        $this->get('/checkout/oferta/59404535333208?lang=en&country=GB')->assertOk()->assertDontSee('WhatsApp')->assertSee('64 GB internal')->assertDontSee('128 GB')->assertDontSee('€35.00')->assertSee('€215.00')->assertDontSee('gratis');
         $response = $this->post('/checkout', [
             'items' => [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]],
             'locale' => 'en', 'stock_offer' => 1, 'destination' => 'GB',
         ])->assertRedirect();
         $token = basename($response->headers->get('Location'));
-        $this->get("/checkout/$token")->assertInertia(fn (Assert $page) => $page->where('checkoutLocale', 'en')->where('destination', 'GB')->where('quote.shipping_amount', 3500)->where('quote.total_amount', 25000));
+        $this->get("/checkout/$token")->assertInertia(fn (Assert $page) => $page->where('checkoutLocale', 'en')->where('destination', 'GB')->where('quote.shipping_amount', 0)->where('quote.total_amount', 21500)->where('destinations.ES', 'Spain'));
         $data = [...$this->customer(session("italian_checkout_drafts.$token.quote_hash")), 'postal_code' => 'SW1A 1AA', 'province' => '', 'shipping_amount' => 0];
-        $this->post("/checkout/$token", [...$data, 'country' => 'ES'])->assertSessionHasErrors('country');
-        $this->post("/checkout/$token", [...$data, 'country' => 'GB'])->assertSessionHasNoErrors()->assertRedirect();
+        $this->post("/checkout/$token", [...$data, 'country' => 'ES'])->assertSessionHasErrors('postal_code');
+        $this->post("/checkout/$token", [...$data, 'country' => 'GB', 'reviewed_shipping' => 0])->assertSessionHasErrors('quote_hash');
+        $this->post("/checkout/$token", [...$data, 'country' => 'GB', 'reviewed_shipping' => 3500])->assertSessionHasNoErrors()->assertRedirect();
         $order = ItalianOrder::sole();
         $this->assertSame('GB', $order->shipping_address['country']);
         $this->assertSame(3500, $order->shipping_amount);
         $this->assertSame(25000, $order->total_amount);
+    }
+
+    public function test_offer_shipping_depends_on_delivery_address_in_both_languages(): void
+    {
+        $v = $this->variant('617.32');
+        $v->update(['shopify_variant_id' => '59404686786904']);
+        \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => 15]);
+        foreach ([['en', 'ES', 0], ['es', 'FR', 3500]] as [$locale, $country, $fee]) {
+            $response = $this->post('/checkout', [
+                'items' => [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]],
+                'locale' => $locale, 'stock_offer' => 1, 'destination' => 'GB',
+            ])->assertRedirect();
+            $token = basename($response->headers->get('Location'));
+            $data = $this->customer(session("italian_checkout_drafts.$token.quote_hash"));
+            $this->post("/checkout/$token", [...$data, 'country' => 'XX'])->assertSessionHasErrors('country');
+            $this->post("/checkout/$token", [...$data, 'country' => $country, 'postal_code' => '28001', 'province' => 'Madrid', 'shipping_amount' => 999, 'reviewed_shipping' => $fee])
+                ->assertSessionHasNoErrors()->assertRedirect();
+            $order = ItalianOrder::where('checkout_token', $token)->sole();
+            $this->assertSame($fee, $order->shipping_amount);
+            $this->assertSame(27550 + $fee, $order->total_amount);
+        }
     }
 
     public function test_spanish_half_price_offers(): void
@@ -69,8 +91,12 @@ class ItalianCheckoutTest extends TestCase
             \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => $pct]);
             $this->get("/checkout/oferta/$id?lang=es")->assertOk()->assertSee(number_format($total / 100, 2, ',', '.').' €')->assertSee('50 % de descuento')->assertDontSee('−200 €');
             $items = [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]];
+            $v->product->update(['body_html_en' => '<p>ORDER VIA WHATSAPP! 15% discount</p>']);
+            $this->get("/checkout/oferta/$id?lang=en&country=FR")->assertOk()
+                ->assertSee('Product description')->assertSee('CarPlay')->assertSee('Android Auto')
+                ->assertDontSee('WHATSAPP')->assertDontSee('wa.me/')->assertDontSee('15% discount');
             $quote = app(ItalianCheckout::class)->quote($items, locale: 'en', stockOffer: true);
-            $this->assertSame($total + 3500, $quote['total_amount']);
+            $this->assertSame($total, $quote['total_amount']);
             $response = $this->post('/checkout', ['items' => $items, 'locale' => 'es', 'stock_offer' => 1])->assertRedirect();
             $this->get($response->headers->get('Location'))->assertInertia(fn (Assert $page) => $page->where('quote.subtotal_amount', $base)->where('quote.discount_amount', $base - $total)->where('quote.total_amount', $total));
         }

@@ -75,6 +75,13 @@ class ConfiguratorProduct extends Model
 
     public function localizedTitle(?string $locale = null): string
     {
+        if ($this->title === 'Autoradio Android 14 9” 8-Core 4GB+32GB 4G LTE para VW MQB 2018-2021 – 15% DTO. STOCK') {
+            return match ($locale ?? app()->getLocale()) {
+                'en' => 'Volkswagen Polo Plus 2018–2021 (MQB) · 9″ Android 14 car stereo · 8-core · 4 GB RAM · 32 GB · 4G LTE',
+                'it' => 'Autoradio per Volkswagen Polo Plus 2018–2021 (MQB) · Android 14 · 9″ · 8-Core · 4 GB RAM · 32 GB · 4G LTE',
+                default => 'Autoradio para Volkswagen Polo Plus 2018–2021 (MQB) · Android 14 · 9″ · 8 núcleos · 4 GB RAM · 32 GB · 4G LTE',
+            };
+        }
         $translated = match ($locale ?? app()->getLocale()) {
             'it' => $this->title_it,
             'en' => $this->title_en,

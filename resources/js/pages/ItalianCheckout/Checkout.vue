@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { watch } from 'vue';
+import { computed, watch } from 'vue';
 import StripeSecurity from './StripeSecurity.vue';
 import ItalianCheckoutLayout from '@/layouts/ItalianCheckoutLayout.vue';
 import { orderMoney } from '@/types/italian-orders';
@@ -11,6 +11,7 @@ type Quote = {
     subtotal_amount: number;
     import_amount: number;
     shipping_amount: number;
+    international_rate?: number;
     discount_amount: number;
     discount_label: string | null;
     total_amount: number;
@@ -18,7 +19,7 @@ type Quote = {
 const props = defineProps<{ destinations?: Record<string, string> | null; destination?: string | null; isTest: boolean; checkoutLocale: 'it' | 'es' | 'en'; token: string; quote: Quote | null; quoteHash: string | null; changed: boolean; unavailable: string | null }>();
 const en = props.checkoutLocale === 'en';
 const copy = en ? {
-    title: 'Complete your order', subtitle: 'Prices are in euros. Shipping outside Spain costs €35 per order.', back: 'Back to the store',
+    title: 'Complete your order', subtitle: 'Enter your delivery address to calculate shipping.', back: 'Back to the store',
     test: 'Test checkout. No charge or shipment will be made.', unavailableTitle: 'Update your cart', unavailable: 'Your cart is unavailable.', backProducts: 'Back to products',
     customer: 'Contact and delivery details', country: 'Country', countryValue: 'Choose a country', summary: 'Order summary', changed: 'Prices have changed. Check the updated total before confirming.',
     quantity: 'Quantity', products: 'Products', imports: 'Import costs', shipping: 'Shipping', included: 'Included', total: 'Total', reviewed: 'I have checked the products, prices and delivery address and accept the',
@@ -47,22 +48,32 @@ const form = useForm({
     line1: '', line2: '', postal_code: '', city: '', province: '', country: en ? (props.destination ?? '') : props.checkoutLocale === 'es' ? 'ES' : 'IT',
     reviewed: false, quote_hash: props.quoteHash ?? '',
 });
+const abroad = computed(() => !!props.destinations && form.country !== 'ES');
+const shipping = computed(() => {
+    if (!props.destinations) return props.quote?.shipping_amount ?? 0;
+    if (!form.country || !form.line1.trim() || !form.city.trim()) return null;
+    if (abroad.value) return props.quote?.international_rate ?? null;
+    return /^\d{5}$/.test(form.postal_code) && form.province.trim().length >= 2 ? 0 : null;
+});
+watch([shipping, () => form.country], () => { form.reviewed = false; });
 watch(() => props.quoteHash, (hash) => {
     form.quote_hash = hash ?? '';
     form.reviewed = false;
 });
-const submit = () => form.post(`/checkout/${props.token}`, { preserveScroll: true });
-const fields: Array<{ key: 'first_name' | 'last_name' | 'email' | 'phone' | 'line1' | 'line2' | 'postal_code' | 'city' | 'province'; label: string; autocomplete: string; max: number; type?: string; optional?: boolean; wide?: boolean }> = [
+const submit = () => form.transform(data => ({
+    ...data, reviewed_shipping: shipping.value,
+})).post(`/checkout/${props.token}`, { preserveScroll: true });
+const fields = computed<Array<{ key: 'first_name' | 'last_name' | 'email' | 'phone' | 'line1' | 'line2' | 'postal_code' | 'city' | 'province'; label: string; autocomplete: string; max: number; type?: string; optional?: boolean; wide?: boolean }>>(() => [
     { key: 'first_name', label: copy.fields.first_name, autocomplete: 'given-name', max: 100 },
     { key: 'last_name', label: copy.fields.last_name, autocomplete: 'family-name', max: 100 },
     { key: 'email', label: copy.fields.email, autocomplete: 'email', max: 255, type: 'email' },
     { key: 'phone', label: copy.fields.phone, autocomplete: 'tel', max: 40, type: 'tel' },
     { key: 'line1', label: copy.fields.line1, autocomplete: 'address-line1', max: 255, wide: true },
     { key: 'line2', label: copy.fields.line2, autocomplete: 'address-line2', max: 255, optional: true, wide: true },
-    { key: 'postal_code', label: copy.fields.postal_code, autocomplete: 'postal-code', optional: en, max: en ? 20 : 5 },
+    { key: 'postal_code', label: copy.fields.postal_code, autocomplete: 'postal-code', optional: abroad.value, max: abroad.value ? 20 : 5 },
     { key: 'city', label: copy.fields.city, autocomplete: 'address-level2', max: 100 },
-    { key: 'province', label: copy.fields.province, autocomplete: 'address-level1', optional: en, max: props.checkoutLocale !== 'it' ? 100 : 2 },
-];
+    { key: 'province', label: copy.fields.province, autocomplete: 'address-level1', optional: abroad.value, max: props.checkoutLocale !== 'it' ? 100 : 2 },
+]);
 function validateField(event: Event) {
     const input = event.target;
     if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement)) return;
@@ -111,21 +122,21 @@ function validateField(event: Event) {
         <section class="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5 sm:p-7">
             <h2 class="text-xl font-semibold">{{ copy.customer }}</h2>
             <div class="mt-6 grid gap-5 sm:grid-cols-2">
-                <label v-for="field in fields" :key="field.key" class="grid gap-2 text-sm" :class="field.wide ? 'sm:col-span-2' : ''">
-                    {{ field.label }}
-                    <input :id="field.key" v-model="form[field.key]" :name="field.key" :type="field.type ?? 'text'" :autocomplete="field.autocomplete" :maxlength="field.max" :required="!field.optional"
-                        :inputmode="!en && field.key === 'postal_code' ? 'numeric' : undefined" :pattern="!en && field.key === 'postal_code' ? '[0-9]{5}' : undefined"
-                        :aria-invalid="!!form.errors[field.key]" :aria-describedby="form.errors[field.key] ? `${field.key}-error` : undefined"
-                        class="w-full min-w-0 rounded-lg border border-neutral-700 bg-[#121212] px-3 py-3 outline-none focus:border-amber-400" :class="field.key === 'province' && checkoutLocale === 'it' ? 'uppercase' : ''" />
-                    <span v-if="form.errors[field.key]" :id="`${field.key}-error`" class="text-red-300" role="alert">{{ form.errors[field.key] }}</span>
-                </label>
-                <label v-if="en" class="text-sm">{{ copy.country }}
+                <label v-if="destinations" class="text-sm">{{ copy.country }}
                     <select v-model="form.country" name="country" autocomplete="country" required class="mt-2 w-full rounded-lg border border-neutral-700 bg-[#121212] p-3" @change="form.reviewed = false">
-                        <option disabled value="">{{ copy.countryValue }}</option>
+                        <option disabled value="">{{ en ? copy.countryValue : 'Selecciona un país' }}</option>
                         <option v-for="(label, code) in destinations" :key="code" :value="code">{{ label }}</option>
                     </select>
                 </label>
                 <div v-else class="text-sm"><p>{{ copy.country }}</p><p class="mt-2 rounded-lg border border-neutral-800 px-3 py-3 text-neutral-400">{{ copy.countryValue }}</p></div>
+                <label v-for="field in fields" :key="field.key" class="grid gap-2 text-sm" :class="field.wide ? 'sm:col-span-2' : ''">
+                    {{ field.label }}
+                    <input :id="field.key" v-model="form[field.key]" :name="field.key" :type="field.type ?? 'text'" :autocomplete="field.autocomplete" :maxlength="field.max" :required="!field.optional"
+                        :inputmode="!abroad && field.key === 'postal_code' ? 'numeric' : undefined" :pattern="!abroad && field.key === 'postal_code' ? '[0-9]{5}' : undefined"
+                        :aria-invalid="!!form.errors[field.key]" :aria-describedby="form.errors[field.key] ? `${field.key}-error` : undefined"
+                        class="w-full min-w-0 rounded-lg border border-neutral-700 bg-[#121212] px-3 py-3 outline-none focus:border-amber-400" :class="field.key === 'province' && checkoutLocale === 'it' ? 'uppercase' : ''" />
+                    <span v-if="form.errors[field.key]" :id="`${field.key}-error`" class="text-red-300" role="alert">{{ form.errors[field.key] }}</span>
+                </label>
             </div>
         </section>
 
@@ -140,20 +151,20 @@ function validateField(event: Event) {
                     <div v-if="item.import_unit_amount" class="mt-1 flex justify-between gap-3 text-sm text-amber-300"><span>{{ copy.imports }}: {{ item.quantity }} × {{ orderMoney(item.import_unit_amount) }}</span><span>{{ orderMoney(item.import_total_amount) }}</span></div>
                 </li>
             </ul>
-            <dl class="space-y-3 border-t border-neutral-700 pt-5 text-sm">
+            <dl aria-live="polite" class="space-y-3 border-t border-neutral-700 pt-5 text-sm">
                 <div class="flex justify-between gap-4"><dt>{{ copy.products }}</dt><dd>{{ orderMoney(quote.subtotal_amount) }}</dd></div>
                 <div v-if="quote.import_amount" class="flex justify-between gap-4"><dt>{{ copy.imports }}</dt><dd>{{ orderMoney(quote.import_amount) }}</dd></div>
                 <div v-if="quote.discount_amount" class="flex justify-between gap-4 text-emerald-300"><dt>{{ quote.discount_label }}</dt><dd>−{{ orderMoney(quote.discount_amount) }}</dd></div>
-                <div class="flex justify-between gap-4"><dt>{{ copy.shipping }}</dt><dd class="font-medium text-emerald-300">{{ quote.shipping_amount ? orderMoney(quote.shipping_amount) : copy.included }}</dd></div>
-                <div class="flex justify-between gap-4 border-t border-neutral-700 pt-4 text-xl font-bold"><dt>{{ copy.total }}</dt><dd class="text-amber-400">{{ orderMoney(quote.total_amount) }}</dd></div>
+                <div class="flex justify-between gap-4"><dt>{{ copy.shipping }}</dt><dd class="font-medium text-emerald-300">{{ shipping === null ? (en ? 'Enter delivery address' : 'Introduce la dirección') : shipping ? orderMoney(shipping) : destinations ? (en ? 'Free' : 'Gratis') : copy.included }}</dd></div>
+                <div class="flex justify-between gap-4 border-t border-neutral-700 pt-4 text-xl font-bold"><dt>{{ shipping === null ? 'Subtotal' : copy.total }}</dt><dd class="text-amber-400">{{ orderMoney(quote.total_amount - quote.shipping_amount + (shipping ?? 0)) }}</dd></div>
             </dl>
-            <label class="flex items-start gap-3 text-sm leading-6"><input v-model="form.reviewed" type="checkbox" required class="mt-1 h-4 w-4 shrink-0 accent-amber-400" />
+            <label class="flex items-start gap-3 text-sm leading-6"><input v-model="form.reviewed" type="checkbox" :disabled="shipping === null" required class="mt-1 h-4 w-4 shrink-0 accent-amber-400" />
                 <span>{{ copy.reviewed }} <a :href="copy.termsUrl" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline underline-offset-2">{{ copy.terms }}</a>.</span>
             </label>
             <p v-if="form.errors.reviewed" role="alert" class="text-sm text-red-300">{{ form.errors.reviewed }}</p>
             <p v-if="form.errors.country" role="alert" class="text-sm text-red-300">{{ form.errors.country }}</p>
             <p v-if="(form.errors as Record<string, string>).items" role="alert" class="text-sm text-red-300">{{ (form.errors as Record<string, string>).items }}</p>
-            <button type="submit" :disabled="form.processing" class="w-full rounded-xl bg-amber-400 px-5 py-4 font-bold text-black hover:bg-amber-300 disabled:opacity-50">{{ form.processing ? copy.creating : (isTest ? copy.testPay : copy.pay) }}</button>
+            <button type="submit" :disabled="form.processing || shipping === null" class="w-full rounded-xl bg-amber-400 px-5 py-4 font-bold text-black hover:bg-amber-300 disabled:opacity-50">{{ form.processing ? copy.creating : (isTest ? copy.testPay : copy.pay) }}</button>
             <button v-if="form.errors.quote_hash" type="button" class="text-sm underline" @click="router.reload()">{{ copy.refresh }}</button>
             <p v-if="isTest" class="text-center text-xs text-neutral-500">{{ copy.testCard }}</p>
         </section>

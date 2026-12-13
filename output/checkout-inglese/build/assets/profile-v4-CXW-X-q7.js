@@ -1,0 +1,1 @@
+var e=()=>`/settings/profile`;export{e as t};

@@ -25,7 +25,7 @@
     {% if base_price > 0 and show_offer %}
       {% assign pic = v.featured_image | default: p.featured_image %}
       <a href="https://config.autoradiocanario.com/checkout/oferta/{{ offer_id }}?lang={% if en %}en&amp;country={{ localization.country.iso_code | url_encode }}{% else %}es{% endif %}" {{ block.shopify_attributes }}>
-        {% assign headline = block.settings.headline | default: p.title | split: ' · ' %}
+        {% assign headline = block.settings.headline | default: p.title | replace: 'Volkswagen MQB 2018', 'Volkswagen Polo Plus 2018' | split: ' · ' %}
         <strong class="rn-car">{{ headline.first | escape }}</strong>
         {% if pic %}{{ pic | image_url: width: 720 | image_tag: loading: 'lazy', widths: '320,480,720' }}{% elsif en %}<img src="{{ fallback }}&amp;width=720" alt="{{ headline.first | escape }}" width="720" height="540" loading="lazy">{% endif %}
         {% if headline.size > 1 %}<strong>{{ headline[1] | escape }}</strong>{% endif %}
@@ -60,7 +60,7 @@
   </div>
   <p class="rn-motto">{% if en %}Every car deserves its own stereo{% else %}Cada coche tiene derecho a su propia radio{% endif %}</p>
   <h2>{% if en %}Christmas deals{% else %}Ofertas de Navidad{% endif %}</h2>
-  <p class="rn-shipping">{% if en %}€35 shipping outside Spain · <a style="color:inherit" href="https://wa.me/34694259117?text=Hello%2C%20could%20you%20confirm%20shipping%20to%20{{ localization.country.name | url_encode }}%3F" target="_blank" rel="noopener">Confirm shipping on WhatsApp</a>{% else %}En stock · Envío rápido y gratis a toda España{% endif %}</p>
+  <p class="rn-shipping">{% if en %}Free shipping in Spain · €35 elsewhere{% else %}En stock · Envío rápido y gratis a toda España{% endif %}</p>
   <div class="rn-grid">{{ cards }}</div>
 </section>
 <style>
@@ -194,7 +194,7 @@
           "settings": {
             "product": "autoradio-android-14-9-8-core-4gb-32gb-4g-lte-para-vw-mqb-2018-2021-15-dto-stock",
             "variant": "59404688425304",
-            "headline": "Volkswagen MQB 2018–2021 · 9″ 4G LTE"
+            "headline": "Volkswagen Polo Plus 2018–2021 · 9″ 4G LTE"
           }
         },
         {

@@ -41,7 +41,13 @@ em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
     $product = $radio->product;
     $images = collect([$product->image_url, ...(array) ($product->meta['gallery_images'] ?? []), ...$product->variants->pluck('image_url')])
         ->map(fn ($url) => trim((string) $url))->filter()->unique()->values();
-    $description = \App\Services\ProductHtml::sanitize($en ? (string) $product->body_html_en : $product->localizedDescription('es'));
+    $description = $en ? (string) $product->body_html_en : $product->localizedDescription('es');
+    if ($en && (blank(strip_tags($description)) || preg_match('~whatsapp|wa\.me|€|\d+\s*%\s*discount~iu', $description)
+        || ($radio->shopify_variant_id == '59404535333208' && preg_match('/128\s*GB/i', $description)))) {
+        $sheets = json_decode(file_get_contents(resource_path('data/radio-offers-en.json')), true, 512, JSON_THROW_ON_ERROR);
+        $description = $sheets[$radio->shopify_variant_id] ?? '';
+    }
+    $description = \App\Services\ProductHtml::sanitize($description);
 @endphp
 <a class="offer-back" href="https://www.autoradiocanario.com/{{ $en ? 'en' : '' }}" aria-label="{{ $en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario' }}" title="{{ $en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario' }}">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
@@ -66,10 +72,9 @@ em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
 @endif
 <p>{{ $quote['items'][0]['variant_title'] }}</p>
 @if ($en)
-<p>In stock · <strong>{{ $money($quote['subtotal_amount'] - $quote['discount_amount']) }}</strong> + {{ $money($quote['shipping_amount']) }} shipping outside Spain</p>
-<p><a href="https://wa.me/34694259117?text={{ rawurlencode('Hello, could you confirm shipping for '.$quote['items'][0]['title'].($country ? ' to '.$country : '').'?') }}" target="_blank" rel="noopener">Confirm shipping on WhatsApp</a> · <a href="?lang=es">Delivery in Spain</a></p>
+<p>In stock · <strong>{{ $money($quote['subtotal_amount'] - $quote['discount_amount']) }}</strong> · Shipping calculated at checkout</p>
 @else
-<p>En stock · Envío rápido y gratis a toda España</p>
+<p>En stock · El envío se calcula al introducir la dirección</p>
 @endif
 <p><s>{{ $money($quote['subtotal_amount']) }}</s> · <em>{{ $quote['discount_label'] }}</em></p>
 @if ($description)

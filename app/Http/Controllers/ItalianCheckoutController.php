@@ -24,7 +24,7 @@ class ItalianCheckoutController extends Controller
     {
         abort_unless(ItalianCheckout::availableForRequest($request), 404);
         $country = strtoupper(trim($request->string('country')->toString()));
-        $international = isset($this->destinations()[$country])
+        $international = $country !== 'ES' && isset($this->destinations()[$country])
             || ($country !== 'ES' && $request->query('lang', app()->getLocale()) === 'en');
         $locale = $international ? 'en' : 'es';
         app()->setLocale($locale);
@@ -139,7 +139,7 @@ class ItalianCheckoutController extends Controller
             'unavailable' => $unavailable,
             'isTest' => ! StripePayments::live(),
             'checkoutLocale' => $draft['locale'],
-            'destinations' => $draft['locale'] === 'en' ? $this->destinations() : null,
+            'destinations' => ($draft['stock_offer'] ?? false) ? $this->destinations($draft['locale']) : null,
             'destination' => $draft['destination'] ?? null,
         ]);
     }
@@ -151,7 +151,9 @@ class ItalianCheckoutController extends Controller
             return $this->paymentDestination($existing, $token);
         }
         $international = $draft['locale'] === 'en';
-        $country = $international ? $request->input('country') : ($draft['locale'] === 'es' ? 'ES' : 'IT');
+        $offer = $draft['stock_offer'] ?? false;
+        $country = $offer ? $request->input('country') : ($draft['locale'] === 'es' ? 'ES' : 'IT');
+        $abroad = $offer && $country !== 'ES';
         if (is_string($request->input('province'))) {
             $province = trim($request->input('province'));
             $request->merge(['province' => $country === 'IT' ? mb_strtoupper($province) : $province]);
@@ -164,19 +166,20 @@ class ItalianCheckoutController extends Controller
             'phone' => ['required', 'string', 'max:40', 'regex:/^[+\d\s().\/-]{5,40}$/'],
             'line1' => ['required', 'string', 'max:255'],
             'line2' => ['nullable', 'string', 'max:255'],
-            'postal_code' => $international ? ['nullable', 'string', 'max:20'] : ['required', 'string', 'regex:/^\d{5}$/'],
+            'postal_code' => $abroad ? ['nullable', 'string', 'max:20'] : ['required', 'string', 'regex:/^\d{5}$/'],
             'city' => ['required', 'string', 'max:100'],
-            'province' => $international ? ['nullable', 'string', 'max:100'] : ($country === 'IT'
+            'province' => $abroad ? ['nullable', 'string', 'max:100'] : ($country === 'IT'
                 ? ['required', 'string', 'regex:/^[A-Z]{2}$/']
                 : ['required', 'string', 'min:2', 'max:100']),
-            'country' => ['required', 'string', Rule::in($international ? array_keys($this->destinations()) : [$country])],
+            'country' => ['required', 'string', Rule::in($offer ? array_keys($this->destinations()) : [$country])],
             'reviewed' => ['accepted'],
+            'reviewed_shipping' => ['nullable', 'integer'],
             'quote_hash' => ['required', 'string', 'size:64'],
         ], $international ? [
             'required' => 'Complete this field.',
             'email.email' => 'Enter a valid email address.',
             'phone.regex' => 'Enter a valid phone number.',
-            'country.in' => 'Select a delivery country outside Spain.',
+            'country.in' => 'Select a delivery country.',
             'reviewed.accepted' => 'Review the order and accept the terms of service.',
         ] : [
             'required' => $es ? 'Completa este campo.' : 'Compila questo campo.',
@@ -184,7 +187,7 @@ class ItalianCheckoutController extends Controller
             'phone.regex' => $es ? 'Introduce un número de teléfono válido.' : 'Inserisci un numero di telefono valido.',
             'postal_code.regex' => $es ? 'El código postal debe contener 5 cifras.' : 'Il CAP deve contenere 5 cifre.',
             'province.regex' => 'Indica la sigla della provincia, ad esempio RM.',
-            'country.in' => $es ? 'La entrega está disponible solo en España.' : 'La spedizione è disponibile solo in Italia.',
+            'country.in' => $offer ? 'Selecciona un país de entrega.' : ($es ? 'La entrega está disponible solo en España.' : 'La spedizione è disponibile solo in Italia.'),
             'reviewed.accepted' => $es ? 'Confirma que has comprobado los datos del pedido.' : 'Conferma di aver verificato i dati dell’ordine.',
         ]);
 
@@ -199,6 +202,15 @@ class ItalianCheckoutController extends Controller
                     throw ValidationException::withMessages(['quote_hash' => $international ? 'Prices have changed. Review the updated total.' : ($draft['locale'] === 'es'
                         ? 'El catálogo ha cambiado. Comprueba el resumen actualizado y confirma de nuevo.'
                         : 'Il catalogo è cambiato. Verifica il riepilogo aggiornato e conferma nuovamente.')]);
+                }
+                if (isset($quote['international_rate'])) {
+                    $quote['shipping_amount'] = $data['country'] === 'ES' ? 0 : $quote['international_rate'];
+                    if ((int) ($data['reviewed_shipping'] ?? -1) !== $quote['shipping_amount']) {
+                        throw ValidationException::withMessages(['quote_hash' => $international
+                            ? 'Refresh the page and review the delivery cost.'
+                            : 'Actualiza la página y comprueba los gastos de envío.']);
+                    }
+                    $quote['total_amount'] += $quote['shipping_amount'];
                 }
                 $name = trim($data['first_name'].' '.$data['last_name']);
                 $address = [
@@ -321,9 +333,17 @@ class ItalianCheckoutController extends Controller
             ? 'italian-checkout.confirmation' : 'italian-checkout.payment', $token);
     }
 
-    private function destinations(): array
+    private function destinations(string $locale = 'en'): array
     {
-        return json_decode(file_get_contents(resource_path('data/international-destinations.json')), true, 512, JSON_THROW_ON_ERROR);
+        $countries = json_decode(file_get_contents(resource_path('data/international-destinations.json')), true, 512, JSON_THROW_ON_ERROR);
+        $countries['ES'] = $locale === 'es' ? 'España' : 'Spain';
+        if ($locale === 'es' && class_exists(\Locale::class)) {
+            foreach ($countries as $code => $name) {
+                $countries[$code] = \Locale::getDisplayRegion('es_'.$code, 'es') ?: $name;
+            }
+        }
+        asort($countries);
+        return $countries;
     }
 
     private function draft(Request $request, string $token): array
