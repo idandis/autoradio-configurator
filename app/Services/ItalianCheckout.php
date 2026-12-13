@@ -14,15 +14,10 @@ use Illuminate\Validation\ValidationException;
 class ItalianCheckout
 {
     public const NAVIDAD = [
-        '59404687606104' => 10,
-        '59404686786904' => 15,
-        '59404688425304' => 20,
-        '59404535333208' => 10,
-    ];
-
-    private const NAVIDAD_FIXED = [
-        '59404687606104' => ['base' => 61732, 'final' => 32472],
-        '59404686786904' => ['base' => 48678, 'final' => 23810],
+        '59404687606104' => 64200,
+        '59404686786904' => 55100,
+        '59404688425304' => 36000,
+        '59404535333208' => 43000,
     ];
 
     public static function enabled(): bool
@@ -163,8 +158,7 @@ class ItalianCheckout
             }
             [$whole, $fraction] = array_pad(explode('.', (string) $price, 2), 2, '');
             $amount = (int) $whole * 100 + (int) str_pad($fraction, 2, '0');
-            $offer = $navidad ? self::NAVIDAD_FIXED[$variant->shopify_variant_id] ?? null : null;
-            $amount = $offer['base'] ?? $amount;
+            $amount = $navidad ?? $amount;
             if ($amount <= 0) {
                 throw ValidationException::withMessages(['items' => ($locale === 'es' ? 'Precio no disponible para ' : 'Prezzo non disponibile per ').$product->localizedTitle($locale).'.']);
             }
@@ -193,17 +187,13 @@ class ItalianCheckout
             ? StockProduct::with('product')->where('quantity', '>', 0)->whereIn('product_handle', array_column($lines, 'product_handle'))->get()->keyBy('product_handle')
             : collect();
         $promotions = $promotions->filter(fn ($promotion) => collect($lines)->contains(fn ($line) => $line['product_handle'] === $promotion->product_handle && $promotion->appliesTo($line['variant_key'])));
-        if (isset($navidad) && (int) $promotions->first()?->discount_percent !== $navidad) {
+        if (isset($navidad) && (int) $promotions->first()?->discount_percent <= 0) {
             throw ValidationException::withMessages(['items' => 'La oferta ya no está disponible.']);
         }
         // Same automatic tiers already shown by the configurator, calculated in cents.
-        $fixed = $offer['final'] ?? null;
-        if ($fixed !== null) {
-            if ($subtotal <= $fixed) {
-                throw ValidationException::withMessages(['items' => 'La oferta ya no está disponible.']);
-            }
-            $discount = $subtotal - $fixed;
-            $label = 'Oferta de Navidad';
+        if (isset($navidad)) {
+            $discount = intdiv($subtotal, 2);
+            $label = 'Oferta de Navidad · 50 % de descuento';
         } elseif ($promotions->isNotEmpty()) {
             $discount = 0;
             $labels = [];
@@ -215,7 +205,7 @@ class ItalianCheckout
                 $percentage = (int) $promotion->discount_percent;
                 $discount += intdiv($line['total_amount'] * $percentage + 50, 100);
                 if ($percentage > 0) $labels[] = ($locale === 'es' ? 'Oferta ' : 'Offerta ').$percentage.'%';
-                $gift = isset($navidad) ? 20000 : $promotion->christmasDiscountCents();
+                $gift = $promotion->christmasDiscountCents();
                 $unitOffer = $line['unit_amount'] - intdiv($line['unit_amount'] * $percentage + 50, 100);
                 if ($gift > 0 && $unitOffer - $gift >= 50) {
                     $discount += $gift * $line['quantity'];

@@ -7,18 +7,15 @@
       {% assign id_num = vid | plus: 0 %}
       {% assign v = p.variants | where: 'id', id_num | first %}
     {% endif %}
-    {% assign pct = block.settings.percent %}
-    {% assign reduction = v.price | times: pct | plus: 50 | divided_by: 100 %}
-    {% assign offer = v.price | minus: reduction %}
-    {% assign final_price = offer | minus: 20000 %}
-    {% assign base_price = v.price %}
-    {% assign fixed_price = 0 %}
+    {% assign base_price = 0 %}
     {% case v.id %}
-      {% when 59404687606104 %}{% assign base_price = 61732 %}{% assign fixed_price = 32472 %}
-      {% when 59404686786904 %}{% assign base_price = 48678 %}{% assign fixed_price = 23810 %}
+      {% when 59404687606104 %}{% assign base_price = 64200 %}
+      {% when 59404686786904 %}{% assign base_price = 55100 %}
+      {% when 59404688425304 %}{% assign base_price = 36000 %}
+      {% when 59404535333208 %}{% assign base_price = 43000 %}
     {% endcase %}
-    {% if fixed_price > 0 %}{% assign final_price = fixed_price %}{% endif %}
-    {% if base_price > fixed_price and v.available and final_price >= 50 and cart.currency.iso_code == 'EUR' %}
+    {% assign final_price = base_price | divided_by: 2 %}
+    {% if base_price > 0 and v.available and cart.currency.iso_code == 'EUR' %}
       {% assign pic = v.featured_image | default: p.featured_image %}
       <a href="https://config.autoradiocanario.com/checkout/oferta/{{ v.id }}?lang=es" {{ block.shopify_attributes }}>
         {% assign headline = block.settings.headline | default: p.title | split: ' · ' %}
@@ -28,12 +25,7 @@
         {% unless p.has_only_default_variant %}<span>{{ v.title | escape }}</span>{% endunless %}
         <div>
           <s>{{ base_price | money }}</s>
-          {% if fixed_price > 0 %}
-            <em>Oferta de Navidad · Ahorras {{ base_price | minus: final_price | money }}</em>
-          {% else %}
-            <s>{{ offer | money }}</s>
-            <em>Regalo de Navidad −200 €</em>
-          {% endif %}
+          <em>50 % de descuento</em>
           <b>{{ final_price | money_with_currency }}</b>
         </div>
         <span class="rn-link">Ver la oferta</span>
@@ -123,7 +115,7 @@
 .rn-grid .rn-link{background:#ffcc00;color:#000}
 .rn-grid a div{margin-top:auto}
 .rn-grid s{color:#bbb}
-.rn-grid em{display:block;color:#ff969e;font-style:normal}
+.rn-grid em{display:inline-block;margin-left:6px;padding:3px 8px;border-radius:6px;background:#b91c1c;color:white;font-style:normal;font-weight:800}
 .rn-grid b{display:block;font-size:22px;color:#ffcc00}
 @media(prefers-reduced-motion:reduce){.rn-snow{display:none}.rn-garland__bulb{animation:none}}
 </style>
@@ -157,15 +149,6 @@
           "type": "text",
           "id": "headline",
           "label": "Titolo breve"
-        },
-        {
-          "type": "range",
-          "id": "percent",
-          "min": 0,
-          "max": 50,
-          "step": 1,
-          "default": 10,
-          "label": "Sconto percentuale"
         }
       ]
     }
@@ -179,7 +162,6 @@
           "settings": {
             "product": "2",
             "variant": "59404687606104",
-            "percent": 10,
             "headline": "Nissan Juke 2011–2018 · 9,7″ con cámaras 360°"
           }
         },
@@ -188,7 +170,6 @@
           "settings": {
             "product": "autoradio-android-14-9-7-8gb-128gb-4g-nissan-juke-2011-2018-infiniti-esq-2014-2019-15-dto",
             "variant": "59404686786904",
-            "percent": 15,
             "headline": "Nissan Juke 2011–2018 · 9,7″ 4G"
           }
         },
@@ -197,7 +178,6 @@
           "settings": {
             "product": "autoradio-android-14-9-8-core-4gb-32gb-4g-lte-para-vw-mqb-2018-2021-15-dto-stock",
             "variant": "59404688425304",
-            "percent": 20,
             "headline": "Volkswagen MQB 2018–2021 · 9″ 4G LTE"
           }
         },
@@ -206,7 +186,6 @@
           "settings": {
             "product": "autoradio-android-13-qled-9-con-carplay-y-android-auto-para-hyundai-i20-2014-2018-navegador-gps-wifi-control-volante-4gb-ram-128gb-rom",
             "variant": "59404535333208",
-            "percent": 10,
             "headline": "Hyundai i20 2014–2018 · QLED 9″"
           }
         }

@@ -15,13 +15,13 @@ class ItalianCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_spanish_juke_offer_prices(): void
+    public function test_spanish_half_price_offers(): void
     {
-        foreach ([['59404687606104', '486.78', 10, 61732, 32472], ['59404686786904', '617.32', 15, 48678, 23810]] as [$id, $price, $pct, $base, $total]) {
+        foreach ([['59404687606104', '486.78', 10, 64200, 32100], ['59404686786904', '617.32', 15, 55100, 27550], ['59404688425304', '447.74', 20, 36000, 18000], ['59404535333208', '570.96', 10, 43000, 21500]] as [$id, $price, $pct, $base, $total]) {
             $v = $this->variant($price);
             $v->update(['shopify_variant_id' => $id]);
             \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => $pct]);
-            $this->get("/checkout/oferta/$id?lang=es")->assertOk()->assertSee(number_format($total / 100, 2, ',', '.').' €')->assertDontSee('−200 €');
+            $this->get("/checkout/oferta/$id?lang=es")->assertOk()->assertSee(number_format($total / 100, 2, ',', '.').' €')->assertSee('50 % de descuento')->assertDontSee('−200 €');
             $items = [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]];
             $response = $this->post('/checkout', ['items' => $items, 'locale' => 'es', 'stock_offer' => 1])->assertRedirect();
             $this->get($response->headers->get('Location'))->assertInertia(fn (Assert $page) => $page->where('quote.subtotal_amount', $base)->where('quote.discount_amount', $base - $total)->where('quote.total_amount', $total));
@@ -35,12 +35,12 @@ class ItalianCheckoutTest extends TestCase
         $v->update(['shopify_variant_id' => '59404535333208', 'image_url' => '/variant.webp']);
         $stock = \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1, 'discount_percent' => 10]);
         $url = '/checkout/oferta/59404535333208?lang=es';
-        $this->get($url)->assertOk()->assertSeeInOrder(['/main.webp', '/dashboard.webp', '/variant.webp', '1 / 3', 'Compatible con Hyundai'])->assertSee('313,86 €')->assertSee('Pago seguro con Stripe')->assertDontSee('<select', false);
+        $this->get($url)->assertOk()->assertSeeInOrder(['/main.webp', '/dashboard.webp', '/variant.webp', '1 / 3', 'Compatible con Hyundai'])->assertSee('215,00 €')->assertSee('Pago seguro con Stripe')->assertDontSee('<select', false);
         $items = [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]];
         $response = $this->post('/checkout', ['items' => $items, 'locale' => 'es', 'stock_offer' => 1])->assertRedirect();
         $this->get($response->headers->get('Location'))->assertInertia(fn (Assert $page) => $page
-            ->component('ItalianCheckout/Checkout')->where('checkoutLocale', 'es')->where('quote.total_amount', 31386));
-        $this->assertSame(31386, app(ItalianCheckout::class)->quote($items, locale: 'es', stockOffer: true)['total_amount']);
+            ->component('ItalianCheckout/Checkout')->where('checkoutLocale', 'es')->where('quote.total_amount', 21500));
+        $this->assertSame(21500, app(ItalianCheckout::class)->quote($items, locale: 'es', stockOffer: true)['total_amount']);
         $stock->update(['quantity' => 0]);
         $this->get($url)->assertNotFound();
     }
