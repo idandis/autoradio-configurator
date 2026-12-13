@@ -40,8 +40,8 @@
         </script>
 
         @routes
-        @if (in_array($page['component'] ?? '', ['ItalianCheckout/Checkout', 'ItalianCheckout/Payment', 'ItalianCheckout/Confirmation'], true)
-            && in_array($page['props']['checkoutLocale'] ?? '', ['en', 'es'], true))
+        @if (($page['component'] ?? '') === 'ItalianHome' || (in_array($page['component'] ?? '', ['ItalianCheckout/Checkout', 'ItalianCheckout/Payment', 'ItalianCheckout/Confirmation'], true)
+            && in_array($page['props']['checkoutLocale'] ?? '', ['en', 'es', 'it'], true)))
             <style>{!! file_get_contents(resource_path('offer-checkout/checkout.css')) !!}</style>
             <script type="module" data-offer-checkout>{!! file_get_contents(resource_path('offer-checkout/checkout.js')) !!}</script>
         @else

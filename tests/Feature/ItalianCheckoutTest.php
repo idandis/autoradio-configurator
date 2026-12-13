@@ -84,6 +84,31 @@ class ItalianCheckoutTest extends TestCase
         }
     }
 
+    public function test_italian_home_offer_prices_match_order(): void
+    {
+        foreach (ItalianCheckout::NAVIDAD as $id => $price) {
+            $v = $this->variant('401.00');
+            $v->update(['shopify_variant_id' => (string) $id]);
+            \App\Models\StockProduct::create(['product_handle' => $v->product->handle, 'quantity' => 1,
+                'discount_variant_key' => 'shopify:'.$id, 'discount_percent' => 15]);
+            $offer = \App\Models\StockProduct::publicProducts()->last()['italianOffer'];
+            $this->assertSame($price, $offer['base']);
+            $this->get("https://www.autoradioitaliano.it/checkout/oferta/$id?lang=it")->assertOk()
+                ->assertSee($offer['car'])->assertSee('Descrizione del prodotto')->assertSee('Sconto del 50%')
+                ->assertSee('Continua al pagamento · '.number_format($price / 200, 2, ',', '.').' €');
+            $response = $this->post('https://www.autoradioitaliano.it/checkout', [
+                'items' => [['type' => 'variant', 'id' => $v->id, 'quantity' => 1]],
+                'locale' => 'it', 'stock_offer' => 1,
+            ])->assertRedirect();
+            $token = basename($response->headers->get('Location'));
+            $this->get("/checkout/$token")->assertInertia(fn (Assert $page) => $page->where('checkoutLocale', 'it')
+                ->where('destinations', null)->where('quote.total_amount', intdiv($price, 2)));
+            $this->post("/checkout/$token", $this->customer(session("italian_checkout_drafts.$token.quote_hash")))
+                ->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertSame(intdiv($price, 2), ItalianOrder::where('checkout_token', $token)->sole()->total_amount);
+        }
+    }
+
     public function test_spanish_half_price_offers(): void
     {
         foreach ([['59404687606104', '486.78', 10, 64200, 32100], ['59404686786904', '617.32', 15, 55100, 27550], ['59404688425304', '447.74', 20, 36000, 18000], ['59404535333208', '570.96', 10, 43000, 21500]] as [$id, $price, $pct, $base, $total]) {

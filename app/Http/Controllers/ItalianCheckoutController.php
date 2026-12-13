@@ -35,7 +35,7 @@ class ItalianCheckoutController extends Controller
         try {
             $quote = $checkout->quote($items, locale: $locale, stockOffer: true);
         } catch (ValidationException) {
-            abort(404, $international ? 'Offer unavailable' : 'Oferta no disponible');
+            abort(404, match ($locale) { 'it' => 'Offerta non disponibile', 'en' => 'Offer unavailable', default => 'Oferta no disponible' });
         }
 
         return response()->view('radio-offer', compact('radio', 'quote', 'locale', 'country'))->header('Cache-Control', 'no-store');

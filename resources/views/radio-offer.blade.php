@@ -1,5 +1,6 @@
 <!doctype html>
 @php
+    $it = $locale === 'it';
     $en = $locale === 'en';
     $money = fn ($n) => $en ? '€'.number_format($n / 100, 2) : number_format($n / 100, 2, ',', '.').' €';
     $country = is_string($country) && preg_match('/^[A-Z]{2}$/D', $country) ? $country : '';
@@ -8,7 +9,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ $en ? 'Christmas offer' : 'Oferta de Navidad' }} · Autoradio Canario</title>
+<title>{{ $it ? 'Offerta di Natale · Autoradio Italiano' : ($en ? 'Christmas offer' : 'Oferta de Navidad').' · Autoradio Canario' }}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101111;color:white;font:16px/1.5 system-ui}
 main{max-width:768px;margin:auto;padding:24px 16px 140px}body{background:#121212}
@@ -47,38 +48,48 @@ em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
         $sheets = json_decode(file_get_contents(resource_path('data/radio-offers-en.json')), true, 512, JSON_THROW_ON_ERROR);
         $description = $sheets[$radio->shopify_variant_id] ?? '';
     }
+    if ($it) {
+        $description = (string) $product->body_html_it;
+        if (blank(strip_tags($description)) || preg_match('~whatsapp|wa\.me|€|\d+\s*%~iu', $description)
+            || ($radio->shopify_variant_id == '59404535333208' && preg_match('/128\s*GB/i', $description))) {
+            $sheets = json_decode(file_get_contents(resource_path('data/radio-offers-it.json')), true, 512, JSON_THROW_ON_ERROR);
+            $description = $sheets[$radio->shopify_variant_id] ?? '';
+        }
+    }
     $description = \App\Services\ProductHtml::sanitize($description);
 @endphp
-<a class="offer-back" href="https://www.autoradiocanario.com/{{ $en ? 'en' : '' }}" aria-label="{{ $en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario' }}" title="{{ $en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario' }}">
+<a class="offer-back" href="{{ $it ? '/' : 'https://www.autoradiocanario.com/'.($en ? 'en' : '') }}" aria-label="{{ $it ? 'Torna ad Autoradio Italiano' : ($en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario') }}" title="{{ $it ? 'Torna ad Autoradio Italiano' : ($en ? 'Back to Autoradio Canario' : 'Volver a Autoradio Canario') }}">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
 </a>
 @if (auth()->user()?->is_admin)
-<a style="display:inline-block;margin-top:16px" href="{{ route('imported-products.sheet', $product, false) }}">{{ $en ? 'Edit product' : 'Editar producto' }}</a>
+<a style="display:inline-block;margin-top:16px" href="{{ route('imported-products.sheet', $product, false) }}">{{ $it ? 'Modifica scheda' : ($en ? 'Edit product' : 'Editar producto') }}</a>
 @endif
-<h1>{{ $en ? $quote['items'][0]['title'] : str($radio->product->localizedTitle('es'))->before(' – 15% DTO.')->before(' – Navegador')->replace(' STOCK', '') }}</h1>
+<h1>{{ $quote['items'][0]['title'] }}</h1>
 @if ($images->isNotEmpty())
-<section class="gallery" aria-label="{{ $en ? 'Product images' : 'Imágenes del producto' }}">
+<section class="gallery" aria-label="{{ $it ? 'Immagini del prodotto' : ($en ? 'Product images' : 'Imágenes del producto') }}">
 <div class="product-details-carousel">
 @foreach ($images as $image)
 <button class="product-details-slide" type="button"><img src="{{ $image }}" alt="{{ $quote['items'][0]['title'] }} · {{ $loop->iteration }}" loading="{{ $loop->first ? 'eager' : 'lazy' }}"></button>
 @endforeach
 </div>
 @if ($images->count() > 1)
-<button class="product-carousel-arrow" style="left:8px" aria-label="{{ $en ? 'Previous' : 'Anterior' }}" disabled>‹</button>
-<button class="product-carousel-arrow" style="right:8px" aria-label="{{ $en ? 'Next' : 'Siguiente' }}">›</button>
+<button class="product-carousel-arrow" style="left:8px" aria-label="{{ $it ? 'Precedente' : ($en ? 'Previous' : 'Anterior') }}" disabled>‹</button>
+<button class="product-carousel-arrow" style="right:8px" aria-label="{{ $it ? 'Successiva' : ($en ? 'Next' : 'Siguiente') }}">›</button>
 <output>1 / {{ $images->count() }}</output>
 @endif
 </section>
 @endif
 <p>{{ $quote['items'][0]['variant_title'] }}</p>
-@if ($en)
+@if ($it)
+<p>Disponibile in pronta consegna · Spedizione rapida</p>
+@elseif ($en)
 <p>In stock · <strong>{{ $money($quote['subtotal_amount'] - $quote['discount_amount']) }}</strong> · Shipping calculated at checkout</p>
 @else
 <p>En stock · El envío se calcula al introducir la dirección</p>
 @endif
 <p><s>{{ $money($quote['subtotal_amount']) }}</s> · <em>{{ $quote['discount_label'] }}</em></p>
 @if ($description)
-<section class="description"><h2>{{ $en ? 'Product description' : 'Descripción del producto' }}</h2>{!! $description !!}</section>
+<section class="description"><h2>{{ $it ? 'Descrizione del prodotto' : ($en ? 'Product description' : 'Descripción del producto') }}</h2>{!! $description !!}</section>
 @endif
 <form method="post" action="/checkout">
 @error('items')<p role="alert">{{ $message }}</p>@enderror
@@ -91,11 +102,11 @@ em{color:#ff969e}small{display:block;margin-top:8px}a{color:white}
 <input type="hidden" name="items[0][type]" value="variant">
 <input type="hidden" name="items[0][id]" value="{{ $radio->id }}">
 <input type="hidden" name="items[0][quantity]" value="1">
-<button>{{ $en ? 'Continue to checkout' : 'Continuar al pago' }} · {{ $money($quote['total_amount']) }}</button>
-<small>{{ $en ? 'Secure payment with Stripe' : 'Pago seguro con Stripe' }}</small>
+<button>{{ $it ? 'Continua al pagamento' : ($en ? 'Continue to checkout' : 'Continuar al pago') }} · {{ $money($quote['total_amount']) }}</button>
+<small>{{ $it ? 'Pagamento sicuro con Stripe' : ($en ? 'Secure payment with Stripe' : 'Pago seguro con Stripe') }}</small>
 </form>
 </main>
-<dialog aria-label="{{ $en ? 'Zoomed image' : 'Imagen ampliada' }}"><img alt=""></dialog>
+<dialog aria-label="{{ $it ? 'Immagine ingrandita' : ($en ? 'Zoomed image' : 'Imagen ampliada') }}"><img alt=""></dialog>
 <script>
 const track = document.querySelector('.product-details-carousel');
 const arrows = document.querySelectorAll('.product-carousel-arrow');

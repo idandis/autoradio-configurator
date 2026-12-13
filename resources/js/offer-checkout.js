@@ -6,7 +6,10 @@ import Checkout from './pages/ItalianCheckout/Checkout.vue';
 import Payment from './pages/ItalianCheckout/Payment.vue';
 import Confirmation from './pages/ItalianCheckout/Confirmation.vue';
 
+import ItalianHome from './pages/ItalianHome.vue';
+
 const pages = {
+    ItalianHome,
     'ItalianCheckout/Checkout': Checkout,
     'ItalianCheckout/Payment': Payment,
     'ItalianCheckout/Confirmation': Confirmation,
