@@ -1,0 +1,47 @@
+Sun Dec 13 22:45:24 CET 2026
+=== autoradiocanario.com ===
+ipv6_address: 2a06:98c1:3120::5
+ipv6_address: 2a06:98c1:3121::5
+ip_address: 188.114.97.5
+ip_address: 188.114.96.5
+IPv4
+IP=188.114.97.5 DNS=0.001355 TCP=0.039496 TLS=0.108632 HTTP=301
+Esito curl 0
+IPv6
+curl: (7) Failed to connect to autoradiocanario.com port 443 after 0 ms: Couldn't connect to server
+IP= DNS=0.000013 TCP=0.000000 TLS=0.000000 HTTP=000
+Esito curl 7
+=== www.autoradiocanario.com ===
+ipv6_address: 2a06:98c1:3121::5
+ipv6_address: 2a06:98c1:3120::5
+ip_address: 188.114.96.5
+ip_address: 188.114.97.5
+IPv4
+IP=188.114.96.5 DNS=0.002320 TCP=0.041189 TLS=0.105005 HTTP=200
+Esito curl 0
+IPv6
+curl: (7) Failed to connect to www.autoradiocanario.com port 443 after 0 ms: Couldn't connect to server
+IP= DNS=0.000008 TCP=0.000000 TLS=0.000000 HTTP=000
+Esito curl 7
+=== config.autoradiocanario.com ===
+ipv6_address: 2a06:98c1:3120::5
+ipv6_address: 2a06:98c1:3121::5
+ip_address: 188.114.97.5
+ip_address: 188.114.96.5
+IPv4
+IP=188.114.97.5 DNS=0.001205 TCP=0.044665 TLS=0.109736 HTTP=204
+Esito curl 0
+IPv6
+curl: (7) Failed to connect to config.autoradiocanario.com port 443 after 0 ms: Couldn't connect to server
+IP= DNS=0.000009 TCP=0.000000 TLS=0.000000 HTTP=000
+Esito curl 7
+=== www.autoradioitaliano.it ===
+ipv6_address: 2a00:6d40:4:3::c247:68
+ip_address: 89.46.106.68
+IPv4
+IP=89.46.106.68 DNS=0.001167 TCP=0.066682 TLS=0.162066 HTTP=204
+Esito curl 0
+IPv6
+curl: (7) Failed to connect to www.autoradioitaliano.it port 443 after 0 ms: Couldn't connect to server
+IP= DNS=0.000023 TCP=0.000000 TLS=0.000000 HTTP=000
+Esito curl 7

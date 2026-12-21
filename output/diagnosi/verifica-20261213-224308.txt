@@ -1,0 +1,43 @@
+Sun Dec 13 22:43:08 CET 2026
+=== autoradiocanario.com ===
+ipv6_address: 2a06:98c1:3120::5
+ipv6_address: 2a06:98c1:3121::5
+ip_address: 188.114.97.5
+ip_address: 188.114.96.5
+IPv4
+IP=188.114.97.5 DNS=0.001519 TCP=0.035712 TLS=0.086868 HTTP=301
+Esito curl 0
+IPv6
+IP=::ffff:188.114.97.5 DNS=0.002867 TCP=0.034850 TLS=0.090093 HTTP=301
+Esito curl 0
+=== www.autoradiocanario.com ===
+ipv6_address: 2a06:98c1:3121::5
+ipv6_address: 2a06:98c1:3120::5
+ip_address: 188.114.96.5
+ip_address: 188.114.97.5
+IPv4
+IP=188.114.96.5 DNS=0.001360 TCP=0.059169 TLS=0.142823 HTTP=200
+Esito curl 0
+IPv6
+IP=::ffff:188.114.96.5 DNS=0.001641 TCP=0.035469 TLS=0.090682 HTTP=200
+Esito curl 0
+=== config.autoradiocanario.com ===
+ipv6_address: 2a06:98c1:3120::5
+ipv6_address: 2a06:98c1:3121::5
+ip_address: 188.114.97.5
+ip_address: 188.114.96.5
+IPv4
+IP=188.114.97.5 DNS=0.002242 TCP=0.035980 TLS=0.082606 HTTP=204
+Esito curl 0
+IPv6
+IP=::ffff:188.114.97.5 DNS=0.001943 TCP=0.034661 TLS=0.086534 HTTP=204
+Esito curl 0
+=== www.autoradioitaliano.it ===
+ipv6_address: 2a00:6d40:4:3::c247:68
+ip_address: 89.46.106.68
+IPv4
+IP=89.46.106.68 DNS=0.001354 TCP=0.060903 TLS=0.143584 HTTP=204
+Esito curl 0
+IPv6
+IP=::ffff:89.46.106.68 DNS=0.001933 TCP=0.061393 TLS=0.139240 HTTP=204
+Esito curl 0
